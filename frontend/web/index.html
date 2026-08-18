@@ -1,0 +1,3391 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ghidra 查看器 — 代码浏览器</title>
+<style>
+/* ============ Ghidra 风格主题（默认浅色，body.dark 深色） ============ */
+:root {
+  --panel: #f2f2f2; --panel2: #e6e6e6; --panel3: #dcdcdc;
+  --border: #b4b4b4; --border2: #d4d4d4;
+  --fg: #1c1c1c; --dim: #707070;
+  --accent: #2f6fb2; --accent-bg: #d4e6f7; --accent-fg: #1a4d80;
+  --hl: #fff3a8; --hl-border: #d9c66a;
+  --listing-bg: #ffffff; --row-alt: #f6f6f6;
+  --ins-branch: #1630c4; --ins-call: #7a1fa2; --ins-fall: #333;
+  --mne: #1a1a1a; --opnd: #1a1a1a;
+  --tab-bg: #e0e0e0; --tab-active: #ffffff;
+  --console-bg: #ffffff;
+  --menu-bg: #f2f2f2; --menu-hover: #cfe4f8;
+  --sel-bg: #cfe4f8; --sel-border: #6fa8dc;
+  --shadow: rgba(0,0,0,.25);
+  --green: #1d7a3e; --red: #b02a2a; --blue: #1f4f8a; --purple: #7a1fa2;
+}
+body.dark {
+  --panel: #23232f; --panel2: #1b1b24; --panel3: #2e2e40;
+  --border: #3a3a4c; --border2: #33333f;
+  --fg: #d8d8e0; --dim: #8a8a99;
+  --accent: #7ec8e3; --accent-bg: #2a3a4a; --accent-fg: #9fd4ef;
+  --hl: #4a4420; --hl-border: #8a7a2a;
+  --listing-bg: #16161e; --row-alt: #1a1a24;
+  --ins-branch: #7fb0e0; --ins-call: #c98ee0; --ins-fall: #c8c8d0;
+  --mne: #d8d8e0; --opnd: #b0b0c0;
+  --tab-bg: #1e1e28; --tab-active: #23232f;
+  --console-bg: #16161e;
+  --menu-bg: #23232f; --menu-hover: #2f3f50;
+  --sel-bg: #2f4f6f; --sel-border: #5a8ab0;
+  --green: #7fd9a0; --red: #e06c75; --blue: #7fb0e0; --purple: #c98ee0;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; overflow: hidden; }
+body {
+  font: 13px/1.45 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  background: var(--panel); color: var(--fg);
+  display: flex; flex-direction: column;
+}
+button { font: inherit; color: inherit; background: var(--panel2); border: 1px solid var(--border2); border-radius: 3px; padding: 1px 8px; cursor: pointer; }
+button:hover { background: var(--accent-bg); border-color: var(--accent); }
+button:disabled { opacity: .4; cursor: default; }
+input, select { font: inherit; color: var(--fg); background: var(--listing-bg); border: 1px solid var(--border); border-radius: 3px; padding: 1px 6px; }
+input:focus { outline: 1px solid var(--accent); }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 5px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* ============ 菜单栏（Ghidra 式） ============ */
+#menubar { display: flex; background: var(--panel); border-bottom: 1px solid var(--border); height: 26px; flex: none; user-select: none; }
+.menu { position: relative; padding: 3px 10px; cursor: default; }
+.menu:hover, .menu.open { background: var(--menu-hover); }
+.menu-pop {
+  display: none; position: absolute; top: 100%; left: 0; min-width: 230px;
+  background: var(--menu-bg); border: 1px solid var(--border); box-shadow: 2px 2px 6px var(--shadow);
+  padding: 3px 0; z-index: 300;
+}
+.menu.open .menu-pop { display: block; }
+.menu-pop button {
+  display: flex; justify-content: space-between; gap: 24px; width: 100%; text-align: left;
+  background: none; border: none; border-radius: 0; padding: 3px 18px; white-space: nowrap;
+}
+.menu-pop button:hover { background: var(--menu-hover); }
+.menu-pop button:disabled { color: var(--dim); }
+.menu-pop .sep { height: 1px; background: var(--border2); margin: 3px 0; }
+.menu-pop .kbd { color: var(--dim); font-size: 11px; }
+.menu-pop .chk { width: 14px; display: inline-block; }
+.menu-pop label { display: flex; align-items: center; gap: 6px; padding: 3px 18px; cursor: pointer; white-space: nowrap; }
+.menu-pop label:hover { background: var(--menu-hover); }
+
+/* ============ 工具栏 ============ */
+#toolbar { display: flex; align-items: center; gap: 2px; background: var(--panel); border-bottom: 1px solid var(--border); height: 30px; flex: none; padding: 0 4px; }
+#toolbar .sep { width: 1px; height: 20px; background: var(--border2); margin: 0 6px; }
+.tb { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; }
+.tb svg { width: 15px; height: 15px; fill: currentColor; }
+
+/* ============ 导航带 ============ */
+#navigator { display: flex; align-items: center; gap: 4px; background: var(--panel); border-bottom: 1px solid var(--border); height: 28px; flex: none; padding: 0 6px; }
+#nav-addr { flex: 0 1 220px; font-family: Consolas, "Courier New", monospace; }
+#nav-prog { margin-left: auto; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav-btn { font-family: Consolas, monospace; min-width: 22px; padding: 0 4px; }
+
+/* ============ 主区 ============ */
+#main { flex: 1; display: flex; min-height: 0; }
+.dock { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--panel); }
+.dock-tabs { display: flex; background: var(--panel2); border-bottom: 1px solid var(--border); flex: none; overflow: hidden; }
+.dock-tab {
+  padding: 3px 12px; border-right: 1px solid var(--border2); background: var(--tab-bg);
+  color: var(--dim); cursor: pointer; white-space: nowrap; font-size: 12px; user-select: none;
+  display: flex; align-items: center; gap: 6px;
+}
+.dock-tab:hover { background: var(--menu-hover); }
+.dock-tab.drag { opacity: .5; }
+.dock-tab.active { background: var(--tab-active); color: var(--fg); font-weight: 600; }
+.dock-tab .x { color: var(--dim); font-weight: normal; padding: 0 2px; border-radius: 2px; }
+.dock-tab .x:hover { color: var(--red); }
+.dock-body { flex: 1; position: relative; min-height: 0; }
+.win { position: absolute; inset: 0; display: none; flex-direction: column; background: var(--panel); }
+.win.active { display: flex; }
+.win-head {
+  display: flex; align-items: center; gap: 4px; padding: 2px 6px; flex: none;
+  background: var(--panel2); border-bottom: 1px solid var(--border2); font-size: 12px; color: var(--dim);
+  white-space: nowrap;  /* 头部内容单行：避免按钮/标题被压缩换行 */
+}
+.win-head .wtitle { font-weight: 600; color: var(--fg); margin-right: 8px; flex-shrink: 0; }
+.win-head button { flex-shrink: 0; white-space: nowrap; }
+.win-head input { flex: 1; min-width: 60px; max-width: 260px; }
+.win-body { flex: 1; overflow: auto; position: relative; background: var(--listing-bg); }
+/* 左停靠默认宽度按视口比例（约 22%）：不同分辨率下保持一致的占比 */
+#left-dock { width: clamp(280px, 22vw, 420px); flex: none; border-right: 1px solid var(--border); }
+/* 右侧窗口：默认再往左一点（约视口 48%，但不压过中间 Listing 指令列；
+   上限与右停靠拖拽上限 900px 保持一致） */
+/* 右停靠（反编译器/函数图等）：默认宽度收窄一点（约视口 42%），左边框右移；
+   仍保留 600-820px 区间，避免过窄或压过中间 Listing */
+#right-dock { width: clamp(600px, 42vw, 820px); flex: none; border-left: 1px solid var(--border); }
+#center { flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--panel); }
+#center-body { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+#bottom-dock { height: 30vh; flex: none; border-top: 1px solid var(--border); }
+
+/* splitter */
+.splitter { width: 5px; cursor: col-resize; background: var(--panel2); flex: none; }
+.splitter.h { width: auto; height: 5px; cursor: row-resize; }
+.splitter:hover { background: var(--accent); }
+
+/* ============ Listing ============ */
+table.gtab { width: 100%; border-collapse: collapse; font-family: Consolas, "Courier New", monospace; font-size: 12.5px; }
+/* Listing 表：fixed 布局 + colgroup 锁定列宽；行高固定，配合虚拟滚动窗口渲染 */
+#center-body table.gtab { table-layout: fixed; }
+#center-body table.gtab td {
+  height: 24px; max-height: 24px; padding: 0 8px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#center-body table.gtab th { height: 24px; padding: 0 8px; }
+.gtab th {
+  position: sticky; top: 0; z-index: 5; text-align: left; background: var(--panel2);
+  border-bottom: 1px solid var(--border); font-weight: 600; cursor: default;
+}
+.gtab td { padding: 1px 8px; border-bottom: 1px solid var(--border2); white-space: pre; }
+.gtab tr:nth-child(even) td { background: var(--row-alt); }
+.gtab tr.sel td { background: var(--sel-bg); }
+.gtab tr.sel td:first-child { box-shadow: inset 2px 0 0 var(--sel-border); }
+.gtab tr:hover td { background: var(--accent-bg); }
+.row { cursor: pointer; }
+.ins-addr { color: var(--accent-fg); }
+.ins-branch { color: var(--ins-branch); }
+.ins-call { color: var(--ins-call); }
+.ins-mne { color: var(--mne); font-weight: 700; }
+.ins-ins { font-weight: 600; }
+.tb.on { background: var(--accent-bg); border-color: var(--accent); }
+.ins-opnd { color: var(--opnd); }
+.ref { color: var(--blue); text-decoration: none; }
+.ref:hover { text-decoration: underline; }
+.ins-cmt { color: var(--green); font-style: italic; opacity: .85; }
+.fn-header td { background: var(--panel3) !important; font-weight: 700; color: var(--accent-fg); }
+.fn-sig { color: var(--accent-fg); }
+.cmt-row td { color: var(--green); font-style: italic; background: var(--row-alt) !important; padding-left: 2em !important; }
+.cmt-row.plate td { color: var(--blue); font-style: normal; font-weight: 600; background: var(--accent-bg) !important; }
+.cmt-row.pre td { color: var(--purple); font-style: italic; }
+.cmt-row.post td { color: var(--dim); font-style: italic; }
+.pcode-cell { white-space: pre !important; color: var(--dim) !important; font-style: normal !important;
+  /* 覆盖通用 td 的固定行高/单行截断：PCode 多条逐行显示、单条不自动折行
+     （列宽已按全文件最长条计算，足以容纳） */
+  height: auto !important; max-height: none !important; overflow: visible !important;
+  text-overflow: clip !important; vertical-align: top; }
+
+/* ============ 树（Program Tree / Data Types） ============ */
+.tree, .tree ul { list-style: none; }
+.tree { padding: 4px 0; }
+.tree li { padding-left: 14px; }
+.tree .trow { display: flex; align-items: center; gap: 4px; padding: 1px 4px; cursor: pointer; white-space: nowrap; }
+.tree .trow:hover { background: var(--menu-hover); }
+.tree .trow.sel { background: var(--sel-bg); }
+.tree .tcaret { width: 12px; color: var(--dim); font-size: 10px; }
+.tree .ticon { width: 14px; text-align: center; }
+.tree ul.collapsed { display: none; }
+.tree .tcount { color: var(--dim); font-size: 11px; }
+
+/* ============ Decompiler ============ */
+#decomp-body { padding: 6px 10px; font-family: Consolas, "Courier New", monospace; font-size: 12.5px; white-space: pre; overflow: auto; }
+#decomp-body .py-kw { color: var(--purple); font-weight: 600; }
+#decomp-body .py-cm { color: var(--green); }
+#decomp-body .py-st { color: var(--blue); }
+#decomp-body .py-ty { color: var(--green); }
+#decomp-body .py-num { color: var(--blue); }
+#decomp-body .py-var { cursor: pointer; border-bottom: 1px dotted transparent; }
+#decomp-body .py-var:hover { background: var(--hl); border-bottom-color: var(--hl-border); }
+#decomp-body .func-sig { font-weight: 700; }
+#decomp-body .tok { cursor: text; }
+#decomp-body .tok.hl { background: var(--hl); outline: 1px solid var(--hl-border); }
+#decomp-body .tok-syn { color: var(--opnd); }
+#decomp-body .tok-cm { color: var(--green); font-style: italic; }
+#decomp-body .tok-ty { color: var(--green); }
+#decomp-body .tok-fn { color: var(--accent-fg); cursor: pointer; font-weight: 600; }
+#decomp-body .tok-var, #decomp-body .tok-param, #decomp-body .tok-global { color: var(--purple); cursor: pointer; }
+#decomp-body .tok-const { color: var(--blue); }
+#decomp-body .tok-key { color: var(--purple); font-weight: 600; }
+#decomp-body .tok-err { color: var(--red); text-decoration: underline wavy var(--red); }
+#decomp-body .decomp-line:hover { background: var(--row-alt); }
+#decomp-body .decomp-line.sel { background: var(--sel-bg); }
+
+/* ============ Function Graph / Call Graph ============ */
+#cfg-body, #cg-body { display: flex; flex-direction: column; overflow: hidden; }
+.graph-toolbar {
+  flex: none; display: flex; align-items: center; gap: 6px;
+  padding: 3px 6px; background: var(--panel2); border-bottom: 1px solid var(--border2);
+  font-size: 11px; color: var(--dim); user-select: none;
+}
+.graph-toolbar .sp { flex: 1; }
+.graph-toolbar button { padding: 0 7px; }
+.graph-legend { display: flex; align-items: center; gap: 8px; margin-left: 8px; }
+.graph-legend i { display: inline-block; width: 14px; height: 3px; }
+.graph-viewport { position: relative; flex: 1; min-height: 0; overflow: auto; background: var(--listing-bg); }
+.graph-canvas { position: absolute; top: 0; left: 0; }
+.graph-canvas svg { display: block; }
+.graph-node rect { cursor: pointer; }
+.graph-node:hover rect { stroke: var(--accent); stroke-width: 2; }
+.graph-node text { pointer-events: none; }
+.edge-label text { font-size: 9px; fill: var(--dim); pointer-events: none; }
+.edge-label rect { fill: var(--panel); stroke: var(--border2); stroke-width: .6; }
+.graph-tip { position: fixed; z-index: 350; background: var(--panel); border: 1px solid var(--border); box-shadow: 2px 2px 6px var(--shadow); padding: 2px 6px; font-size: 11px; pointer-events: none; }
+
+/* ============ 底部窗口 ============ */
+#bottom-dock .win-body { background: var(--console-bg); }
+#console-body { padding: 4px 8px; font-family: Consolas, "Courier New", monospace; font-size: 12px; white-space: pre-wrap; overflow: auto; }
+#console-body .log-err { color: var(--red); }
+#console-body .log-ok { color: var(--green); }
+#console-body .log-dim { color: var(--dim); }
+
+/* ============ 状态栏 ============ */
+#statusbar {
+  display: flex; justify-content: space-between; gap: 16px; height: 22px; flex: none;
+  background: var(--panel2); border-top: 1px solid var(--border);
+  padding: 2px 10px; font-size: 12px; color: var(--dim); user-select: none;
+}
+
+/* ============ 对话框 / 右键菜单 / toast ============ */
+dialog {
+  background: var(--panel); color: var(--fg); border: 1px solid var(--border);
+  border-radius: 4px; box-shadow: 4px 4px 12px var(--shadow); min-width: 320px;
+  padding: 0;
+  /* 居中：全局 *{margin:0} 会覆盖 UA 默认的 margin:auto，必须显式恢复 */
+  margin: auto;
+  max-height: 92vh;
+  overflow: auto;
+}
+dialog::backdrop { background: rgba(0,0,0,.35); }
+/* 拖放文件覆盖层 */
+#drop-overlay {
+  position: fixed; inset: 0; z-index: 9999; pointer-events: none;
+  background: rgba(0,0,0,.22);
+  display: flex; align-items: center; justify-content: center;
+}
+#drop-overlay[hidden] { display: none; }
+.drop-box {
+  border: 2px dashed var(--accent); background: var(--panel);
+  padding: 30px 52px; border-radius: 12px; text-align: center;
+  font-size: 16px; font-weight: 600; color: var(--fg);
+  box-shadow: 0 6px 28px var(--shadow);
+}
+.drop-box span { display: block; margin-top: 8px; font-size: 12px; font-weight: 400; color: var(--accent-fg); word-break: break-all; max-width: 60vw; }
+.dlg-head { padding: 6px 12px; background: var(--panel2); border-bottom: 1px solid var(--border2); font-weight: 600; }
+.dlg-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.dlg-body label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--dim); }
+.dlg-body input, .dlg-body textarea { width: 100%; }
+.dlg-body textarea { min-height: 54px; resize: vertical; font-family: Consolas, monospace; }
+.dlg-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 0 12px 10px; }
+.dlg-result { max-height: 200px; overflow: auto; border: 1px solid var(--border2); background: var(--listing-bg); font-family: Consolas, monospace; font-size: 12px; }
+.dlg-result .row { padding: 1px 6px; }
+#ctx-menu {
+  display: none; position: fixed; z-index: 400; min-width: 220px;
+  background: var(--menu-bg); border: 1px solid var(--border); box-shadow: 2px 2px 6px var(--shadow); padding: 3px 0;
+}
+#ctx-menu button {
+  display: block; width: 100%; text-align: left; background: none; border: none;
+  border-radius: 0; padding: 3px 18px; white-space: nowrap;
+}
+#ctx-menu button:hover { background: var(--menu-hover); }
+#ctx-menu .sep { height: 1px; background: var(--border2); margin: 3px 0; }
+#toast {
+  position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%);
+  background: #333; color: #fff; padding: 6px 16px; border-radius: 4px;
+  box-shadow: 2px 2px 8px rgba(0,0,0,.4); z-index: 500; display: none; max-width: 70vw;
+}
+#toast.err { background: #8a2a2a; }
+</style>
+</head>
+<body>
+<div id="menubar">
+  <div class="menu" data-menu="file">文件<div class="menu-pop">
+    <button data-act="import">导入文件…<span class="kbd">I</span></button>
+    <button data-act="import">打开程序…</button>
+    <div class="sep"></div>
+    <button data-act="save">保存程序<span class="kbd">Ctrl+S</span></button>
+    <button data-act="export">导出程序…<span class="kbd">O</span></button>
+    <button data-act="undo">撤销<span class="kbd">Ctrl+Z</span></button>
+    <button data-act="redo">重做<span class="kbd">Ctrl+Shift+Z</span></button>
+    <div class="sep"></div>
+    <button data-act="close-prog">关闭程序</button>
+    <button data-act="exit">退出</button>
+  </div></div>
+  <div class="menu" data-menu="edit">编辑<div class="menu-pop">
+    <button data-act="undo">撤销<span class="kbd">Ctrl+Z</span></button>
+    <button data-act="redo">重做<span class="kbd">Ctrl+Shift+Z</span></button>
+    <div class="sep"></div>
+    <button data-act="copy">复制<span class="kbd">Ctrl+C</span></button>
+    <button data-act="copy-addr">复制地址</button>
+    <div class="sep"></div>
+    <button data-act="add-label">添加标签…</button>
+    <button data-act="rename-fn">重命名函数…</button>
+    <button data-act="fn-signature">编辑函数签名…</button>
+    <button data-act="comment">添加注释…<span class="kbd">;</span></button>
+    <div class="sep"></div>
+    <button data-act="set-type">设置数据类型…</button>
+    <button data-act="undefine">清除代码单元</button>
+  </div></div>
+  <div class="menu" data-menu="nav">导航<div class="menu-pop">
+    <button data-act="goto">转到地址…<span class="kbd">G</span></button>
+    <div class="sep"></div>
+    <button data-act="prev-fn">上一个函数<span class="kbd">Ctrl+↑</span></button>
+    <button data-act="next-fn">下一个函数<span class="kbd">Ctrl+↓</span></button>
+    <div class="sep"></div>
+    <button data-act="back">后退<span class="kbd">Alt+←</span></button>
+    <button data-act="forward">前进<span class="kbd">Alt+→</span></button>
+    <button data-act="start">起始位置</button>
+  </div></div>
+  <div class="menu" data-menu="search">搜索<div class="menu-pop">
+    <button data-act="search-mem">搜索内存…<span class="kbd">S</span></button>
+    <button data-act="search-scalar">搜索标量…<span class="kbd">Ctrl+Shift+T</span></button>
+    <button data-act="search-text">搜索程序文本…<span class="kbd">Ctrl+Shift+E</span></button>
+    <button data-act="search-sym">搜索符号…</button>
+    <div class="sep"></div>
+    <button data-act="show-strings">查看字符串…<span class="kbd">Ctrl+Shift+S</span></button>
+    <button data-act="find-refs">查找引用…<span class="kbd">Ctrl+Shift+F</span></button>
+  </div></div>
+  <div class="menu" data-menu="select">选择<div class="menu-pop">
+    <button data-act="sel-all">全选</button>
+    <button data-act="sel-none">取消选择</button>
+  </div></div>
+  <div class="menu" data-menu="tools">工具<div class="menu-pop">
+    <button data-act="script-mgr">脚本管理器…</button>
+    <button data-act="options">选项…</button>
+  </div></div>
+  <div class="menu" data-menu="window">窗口<div class="menu-pop" id="window-menu-pop"></div></div>
+  <div class="menu" data-menu="help">帮助<div class="menu-pop">
+    <button data-act="about">关于 Ghidra 查看器</button>
+  </div></div>
+</div>
+
+<div id="toolbar">
+  <button class="tb" data-act="import" title="导入文件（上传并分析二进制）">
+    <svg viewBox="0 0 16 16"><path d="M8 1l5 5h-3v4H6V6H3l5-5zM2 13h12v2H2z"/></svg>
+  </button>
+  <button class="tb" data-act="save" title="保存程序（修改实时持久化到项目库）">
+    <svg viewBox="0 0 16 16"><path d="M2 2h9l3 3v9H2V2zm3 1v4h5V3H5zm7 0v4H5v1h7V3z"/></svg>
+  </button>
+  <button class="tb" id="btn-reanalyze" title="重新分析当前程序（清除后重跑完整分析；已命名的重命名/注释一般保留；分析期间可继续浏览）">↻ 重新分析</button>
+  <div class="sep"></div>
+  <button class="tb" id="btn-fullscreen" title="全屏 (F11)">⛶</button>
+  <button class="tb" data-act="undo" title="撤销 (Ctrl+Z)">
+    <svg viewBox="0 0 16 16"><path d="M6 3L1 7l5 4V8h2c3 0 4 2 4 4h2c0-4-2-7-6-7V3z"/></svg>
+  </button>
+  <button class="tb" data-act="redo" title="重做 (Ctrl+Y)">
+    <svg viewBox="0 0 16 16"><path d="M10 3l5 4-5 4V8H8c-3 0-4 2-4 4H2c0-4 2-7 6-7h2V3z"/></svg>
+  </button>
+  <div class="sep"></div>
+  <button class="tb" data-act="back" title="后退 (Alt+←)">
+    <svg viewBox="0 0 16 16"><path d="M10 2L4 8l6 6V2z"/></svg>
+  </button>
+  <button class="tb" data-act="forward" title="前进 (Alt+→)">
+    <svg viewBox="0 0 16 16"><path d="M6 2l6 6-6 6V2z"/></svg>
+  </button>
+  <div class="sep"></div>
+  <input id="nav-addr" spellcheck="false" placeholder="转到地址（如 00100390）" title="输入地址后按回车跳转">
+  <select id="prog-select" title="当前程序（切换会重载界面）"></select>
+  <span id="nav-prog"></span>
+</div>
+
+<div id="main">
+  <div id="left-dock" class="dock">
+    <div class="dock-tabs" id="left-tabs"></div>
+    <div class="dock-body" id="left-body"></div>
+  </div>
+  <div class="splitter" id="split-lr"></div>
+  <div id="center">
+    <div id="center-body"></div>
+  </div>
+  <div class="splitter" id="split-cr"></div>
+  <div id="right-dock" class="dock">
+    <div class="dock-tabs" id="right-tabs"></div>
+    <div class="dock-body" id="right-body"></div>
+  </div>
+</div>
+<div class="splitter h" id="split-b"></div>
+<div id="bottom-dock" class="dock">
+  <div class="dock-tabs" id="bottom-tabs"></div>
+  <div class="dock-body" id="bottom-body"></div>
+</div>
+
+<div id="statusbar">
+  <span id="sb-left">就绪</span>
+  <span id="sb-right">127.0.0.1:8765 · Ghidra 12.0.4 · pyghidra</span>
+</div>
+
+<dialog id="dlg-prompt"><div class="dlg-head" id="dlg-prompt-title"></div>
+  <div class="dlg-body"><label id="dlg-prompt-label"></label><input id="dlg-prompt-input" spellcheck="false"></div>
+  <div class="dlg-actions"><button id="dlg-prompt-cancel">取消</button><button id="dlg-prompt-ok" class="primary">确定</button></div>
+</dialog>
+<dialog id="dlg-mem"><div class="dlg-head">搜索内存</div>
+  <div class="dlg-body">
+    <label>十六进制字节（可含空格）<input id="dlg-mem-input" spellcheck="false" placeholder="例如：48 8b 05 00 00 00 00"></label>
+    <div class="dlg-result" id="dlg-mem-result"></div>
+  </div>
+  <div class="dlg-actions"><button id="dlg-mem-close">关闭</button></div>
+</dialog>
+<dialog id="dlg-scalar"><div class="dlg-head">搜索标量</div>
+  <div class="dlg-body">
+    <label>立即数（十六进制或十进制，如 0x1f）<input id="dlg-scalar-input" spellcheck="false"></label>
+    <div class="dlg-result" id="dlg-scalar-result"></div>
+  </div>
+  <div class="dlg-actions"><button id="dlg-scalar-close">关闭</button></div>
+</dialog>
+<dialog id="dlg-export"><div class="dlg-head">导出程序</div>
+  <div class="dlg-body">
+    <label>格式
+      <select id="dlg-export-format">
+        <option value="raw">原始二进制（.bin，含修改后的内存字节）</option>
+        <option value="xml">Ghidra XML（.xml，可再导入分析）</option>
+      </select>
+    </label>
+    <label>文件名<input id="dlg-export-name" spellcheck="false" placeholder="默认：程序名"></label>
+    <div class="dlg-result" id="dlg-export-result"></div>
+  </div>
+  <div class="dlg-actions"><button id="dlg-export-go" class="primary">导出</button><button id="dlg-export-close">关闭</button></div>
+</dialog>
+<dialog id="dlg-dt-edit"><div class="dlg-head" id="dt-edit-title"></div>
+  <div class="dlg-body">
+    <div id="dt-edit-items" style="max-height:320px;overflow:auto"></div>
+    <div id="dt-edit-addrow" style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
+      <input id="dt-edit-new-name" spellcheck="false" placeholder="新成员名" style="flex:1;min-width:90px">
+      <input id="dt-edit-new-type" spellcheck="false" placeholder="类型名（如 dword / char [4]）" style="flex:2;min-width:140px">
+      <button id="dt-edit-add">添加</button>
+    </div>
+    <div class="dlg-result" id="dt-edit-result"></div>
+  </div>
+  <div class="dlg-actions"><button id="dt-edit-del" style="color:var(--red)">删除此类型</button><span style="flex:1"></span><button id="dt-edit-close">关闭</button></div>
+</dialog>
+<dialog id="dlg-text"><div class="dlg-head">搜索程序文本 / 符号</div>
+  <div class="dlg-body">
+    <label>文本<input id="dlg-text-input" spellcheck="false"></label>
+    <div class="dlg-result" id="dlg-text-result"></div>
+  </div>
+  <div class="dlg-actions"><button id="dlg-text-close">关闭</button></div>
+</dialog>
+<dialog id="dlg-options"><div class="dlg-head">工具选项</div>
+  <div class="dlg-body">
+    <label>后端地址<input id="opt-addr"></label>
+    <label>访问令牌（留空则不发送）<input id="opt-token" spellcheck="false"></label>
+    <label>主题<select id="opt-theme"><option value="auto">跟随系统（默认）</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
+  </div>
+  <div class="dlg-actions"><button id="opt-cancel">取消</button><button id="opt-save">保存</button></div>
+</dialog>
+<dialog id="dlg-about"><div class="dlg-head">关于 Ghidra 查看器</div>
+  <div class="dlg-body" id="about-body" style="font-size:12px; line-height:1.7;"></div>
+  <div class="dlg-actions"><button id="about-close">确定</button></div>
+</dialog>
+
+<div id="ctx-menu"></div>
+<div id="toast"></div>
+<script>
+"use strict";
+/* ================= Ghidra Viewer (CodeBrowser 风格) — 单文件前端 ================= */
+
+const $ = (id) => document.getElementById(id);
+const API_BASE = "http://127.0.0.1:8765";
+const FONT = 'Consolas, "Courier New", monospace';
+
+/* ---------- 状态 ---------- */
+const state = {
+  prog: null,            // 程序信息
+  functions: [],         // 函数列表
+  symbols: [],           // 符号搜索结果
+  symbolsLoaded: false,  // 符号表是否已自动加载过（首次打开窗口时加载）
+  analyzing: false,      // 是否正在后台分析（重新分析按钮状态）
+  datatypes: [],         // 数据类型
+  strings: [], imports: [], segments: [], bookmarks: [],
+  disasmAll: null,       // 全文件反汇编数组
+  disasmAddrIndex: null, // 地址->索引
+  disasmFnMap: null,     // 地址->函数名
+  disasmDisplay: null,   // 展开注释/标签/函数头后的显示行数组（虚拟滚动用）
+  disasmDisplayH: null,  // 显示行高度前缀和（PCode 多行撑高时用于像素定位）
+  displayAddrIndex: null,// 指令地址 -> 显示行索引
+  disasmLoading: false,  // 是否正在拉取 Listing
+  cgLoading: false,      // 是否正在拉取 Call Graph
+  listingForceScroll: false, // 渲染后是否滚动到当前选中行
+  listingRange: null,    // 当前渲染窗口 {start,end}
+  detail: null,          // 当前函数详情
+  xrefs: null, cfg: null, callgraph: null, hex: null,
+  selected: null,        // 当前选中地址
+  history: [], histIdx: -1,
+  busyCount: 0,
+  reqSeq: 0,             // 请求序号（防竞态）
+  listingBytes: localStorage.getItem("ghidra_ls_bytes") !== "0",  // Bytes 列开关
+  listingPcode: localStorage.getItem("ghidra_ls_pcode") === "1",  // PCode 字段开关（Ghidra: Ctrl+Shift+1）
+  disasmBase: null,      // 当前 Listing 窗口起点地址
+  decompTokens: null,    // Decompiler 结构化 token（后端失败时为 null，走正则高亮）
+  selToken: null,        // Decompiler 当前选中 token（用于重命名等上下文操作）
+};
+
+/* ---------- 窗口系统 ---------- */
+const WIN_DEFS = [
+  { id: "tree",     title: "程序树",          dock: "left",   icon: "🗂" },
+  { id: "functions",title: "函数",            dock: "left",   icon: "ƒ" },
+  { id: "symbols",  title: "符号表",          dock: "left",   icon: "≡" },
+  { id: "datatypes",title: "数据类型管理器",  dock: "left",   icon: "◫" },
+  { id: "decomp",   title: "反编译器",        dock: "right",  icon: "☰" },
+  { id: "xrefs",    title: "引用",            dock: "right",  icon: "⇄" },
+  { id: "cfg",      title: "函数图",          dock: "right",  icon: "◈" },
+  { id: "callgraph",title: "调用图",          dock: "right",  icon: "⇄" },
+  { id: "hex",      title: "十六进制",        dock: "right",  icon: "#" },
+  { id: "console",  title: "控制台",          dock: "bottom", icon: "▤" },
+  { id: "bookmarks",title: "书签",            dock: "bottom", icon: "★" },
+  { id: "strings",  title: "已定义字符串",    dock: "bottom", icon: "❝" },
+  { id: "imports",  title: "导入表",          dock: "bottom", icon: "⇢" },
+  { id: "segments", title: "内存映射",        dock: "bottom", icon: "▦" },
+];
+const wins = {};           // id -> {def, visible, active}
+const DOCK_ORDER = { left: [], right: [], bottom: [] };
+for (const d of WIN_DEFS) { wins[d.id] = { def: d, visible: true, active: false }; DOCK_ORDER[d.dock].push(d.id); }
+function winVisible(id) { return wins[id].visible; }
+function winActive(id) {
+  // 真正生效的 active 状态存在 wins[<dock>-active] 上，
+  // wins[id].active 只用于初始化占位，不能直接读。
+  return wins[wins[id].def.dock + "-active"] === id;
+}
+
+/* ---------- 工具函数 ---------- */
+function normAddr(a) { return String(a || "").toLowerCase().replace(/^0x/, ""); }
+function log(msg, cls) {
+  const el = $("console-body");
+  const div = document.createElement("div");
+  if (cls) div.className = "log-" + cls;
+  div.textContent = msg;
+  el.appendChild(div);
+  while (el.children.length > 2000) el.removeChild(el.firstChild);
+  el.scrollTop = el.scrollHeight;
+}
+function blurActive() {
+  const a = document.activeElement;
+  if (a && typeof a.blur === "function") a.blur();
+}
+// 对话框关闭/取消后归还焦点，避免快捷键被残留的输入框焦点拦截
+document.querySelectorAll("dialog").forEach(dlg => {
+  dlg.addEventListener("close", blurActive);
+  dlg.addEventListener("cancel", blurActive);
+});
+function toast(msg, isErr) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.className = isErr ? "err" : "";
+  t.style.display = "block";
+  clearTimeout(t._tm);
+  t._tm = setTimeout(() => { t.style.display = "none"; }, 3200);
+}
+function busy(on) {
+  state.busyCount += on ? 1 : -1;
+  updateStatusBar();
+}
+function updateStatusBar() {
+  const left = $("sb-left");
+  if (!left) return;
+  if (state.busyCount > 0) { left.textContent = "正在处理…"; return; }
+  if (state.selected) {
+    const fn = findFn(state.selected);
+    left.textContent = state.selected + (fn ? "  |  " + fn.name : "") + (state.detail && state.detail.address === (fn && fn.address) ? "  |  已反编译" : "");
+  } else {
+    left.textContent = "就绪";
+  }
+}
+function copyText(s) {
+  const ta = document.createElement("textarea");
+  ta.value = s; document.body.appendChild(ta); ta.select();
+  try { document.execCommand("copy"); } catch (e) {}
+  ta.remove();
+}
+function promptDialog(title, label, value, cb, isTextArea) {
+  return new Promise((resolve) => {
+    $("dlg-prompt-title").textContent = title;
+    $("dlg-prompt-label").textContent = label;
+    const inp = $("dlg-prompt-input");
+    if (isTextArea && inp.tagName !== "TEXTAREA") {
+      const ta = document.createElement("textarea"); ta.id = "dlg-prompt-input"; ta.spellcheck = false;
+      inp.replaceWith(ta);
+    } else if (!isTextArea && inp.tagName === "TEXTAREA") {
+      const i2 = document.createElement("input"); i2.id = "dlg-prompt-input"; i2.spellcheck = false;
+      inp.replaceWith(i2);
+    }
+    const i2 = $("dlg-prompt-input");
+    i2.value = value || "";
+    const dlg = $("dlg-prompt");
+    const done = (v) => { dlg.close(); blurActive(); resolve(v); };
+    $("dlg-prompt-ok").onclick = () => done(i2.value);
+    $("dlg-prompt-cancel").onclick = () => done(null);
+    i2.onkeydown = (e) => { if (e.key === "Enter") done(i2.value); if (e.key === "Escape") done(null); };
+    dlg.showModal(); i2.focus(); i2.select();
+  }).then((v) => { if (cb) cb(v); return v; });
+}
+
+/* ---------- API ---------- */
+async function api(path, opts = {}) {
+  const ctrl = opts.timeout ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), opts.timeout) : null;
+  const make = () => fetch(API_BASE + path, {
+    method: opts.method || "GET",
+    headers: Object.assign(
+      opts.rawBody !== undefined
+        ? { "Content-Type": "application/octet-stream", "X-File-Name": opts.fileName || "upload.bin" }
+        : (opts.body ? { "Content-Type": "application/json" } : {}),
+      { "Authorization": "Bearer " + (localStorage.getItem("ghidra_token") || "") },
+    ),
+    body: opts.rawBody !== undefined ? opts.rawBody
+      : (opts.body ? JSON.stringify(opts.body) : undefined),
+    signal: ctrl ? ctrl.signal : undefined,
+  });
+  try {
+    let res = await make();
+    if (res.status === 401) {
+      const token = await promptDialog("访问令牌", "输入访问令牌（cat runtime/token 查看）", localStorage.getItem("ghidra_token") || "");
+      if (!token) throw new Error("未提供访问令牌");
+      localStorage.setItem("ghidra_token", token);
+      res = await make();
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+    return data;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+function requireProgram() {
+  if (!state.prog) { toast("尚未打开程序：请使用“文件 → 导入文件…”", true); throw new Error("no program"); }
+}
+
+/* ---------- 菜单 / 动作分发 ---------- */
+const actHandlers = {};
+function act(name) {
+  const h = actHandlers[name];
+  if (h) h(); else toast("操作尚未实现: " + name);
+}
+document.querySelectorAll(".menu").forEach(m => {
+  m.addEventListener("click", (e) => {
+    e.stopPropagation();
+    document.querySelectorAll(".menu.open").forEach(x => x !== m && x.classList.remove("open"));
+    m.classList.toggle("open");
+  });
+  // hover 联动：点击打开任一菜单后，鼠标滑到其它栏自动切换打开（Ghidra 式）
+  m.addEventListener("mouseenter", () => {
+    if (!document.querySelector(".menu.open")) return; // 菜单栏未激活时不响应 hover
+    document.querySelectorAll(".menu.open").forEach(x => x !== m && x.classList.remove("open"));
+    m.classList.add("open");
+  });
+});
+document.addEventListener("click", () => document.querySelectorAll(".menu.open").forEach(x => x.classList.remove("open")));
+document.querySelectorAll("[data-act]").forEach(b => {
+  b.addEventListener("click", (e) => { e.stopPropagation(); act(b.dataset.act); });
+});
+/* ---------- Ghidra 快捷键（对齐官方 CheatSheet + 常用键位） ---------- */
+const KEYMAP = {
+  // 帮助 / 项目
+  "f1": { act: "about", label: "帮助" },
+  "f4": { todo: "设置按键绑定尚未实现（本前端使用固定键位）" },
+  "ctrl+n": { todo: "新建项目尚未实现（当前为单程序模式）" },
+  "ctrl+o": { act: "import", label: "打开程序" },
+  "o": { act: "export", label: "导出程序" },
+  // 导航
+  "g": { act: "goto", label: "转到地址" },
+  "ctrl+arrowup": { act: "prev-fn", label: "上一个函数" },
+  "ctrl+arrowdown": { act: "next-fn", label: "下一个函数" },
+  "alt+arrowleft": { act: "back", label: "后退" },
+  "alt+arrowright": { act: "forward", label: "前进" },
+  "f": { act: "follow-flow", label: "跟随跳转目标" },
+  // 搜索
+  "s": { act: "search-mem", label: "搜索内存" },
+  "ctrl+shift+e": { act: "search-text", label: "搜索程序文本" },
+  "ctrl+shift+s": { act: "show-strings", label: "已定义字符串" },
+  "ctrl+shift+f": { act: "find-refs", label: "查找引用" },
+  "ctrl+shift+t": { act: "search-scalar", label: "搜索标量" },
+  "ctrl+shift+g": { todo: "汇编 / 补丁指令尚未实现" },
+  // 编辑
+  "ctrl+s": { act: "save", label: "保存程序" },
+  "ctrl+z": { act: "undo", label: "撤销" },
+  "ctrl+shift+z": { act: "redo", label: "重做" },
+  "ctrl+shift+1": { act: "toggle-pcode", label: "切换 PCode 字段" },
+  "ctrl+e": { act: "fn-signature", label: "编辑函数签名" },
+  "ctrl+b": { act: "bookmark-ctx", label: "添加书签" },
+  "ctrl+l": { act: "retype-var", label: "重命名变量" },
+  "ctrl+;": { act: "comment", label: "添加注释" },
+  // Listing 光标移动
+  "arrowup": { act: "sel-prev", label: "上一条指令" },
+  "arrowdown": { act: "sel-next", label: "下一条指令" },
+  "enter": { act: "follow-flow", label: "跟随跳转" },
+  "c": { act: "undefine", label: "清除代码/数据" },
+  "l": { act: "label-ctx", label: "添加标签 / 重命名函数" },
+  "d": { act: "disasm-here", label: "在此反汇编" },
+  "b": { act: "cycle-int", label: "循环切换整数类型" },
+  "y": { todo: "重复定义数据尚未实现" },
+  "del": { todo: "删除标签 / 删除函数尚未实现" },
+  "'": { act: "cycle-str", label: "循环切换字符串类型" },
+  "m": { act: "make-array", label: "创建数组" },
+  "shift+[": { todo: "创建结构体尚未实现（数据管理器可新建）" },
+  "2": { todo: "程序差异比较尚未实现" },
+};
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    document.querySelectorAll(".menu.open").forEach(x => x.classList.remove("open"));
+    return;
+  }
+  // 输入控件聚焦或对话框打开时不响应全局快捷键
+  const tag = document.activeElement && document.activeElement.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" ||
+      (document.activeElement && document.activeElement.isContentEditable) ||
+      document.querySelector("dialog[open]")) {
+    return;
+  }
+  const mods = (e.ctrlKey ? "ctrl+" : "") + (e.altKey ? "alt+" : "") + (e.shiftKey ? "shift+" : "");
+  const combo = mods + e.key.toLowerCase();
+  const m = KEYMAP[combo];
+  if (!m) return;
+  e.preventDefault();
+  if (m.todo) { toast(m.todo); return; }
+  act(m.act);
+});
+// 鼠标侧键：后退(button 3) / 前进(button 4) 对应导航带 ◀▶（对齐 Ghidra 桌面版）
+// 侧键默认是浏览器历史前进/后退，且不同浏览器在 mousedown/mouseup/click/auxclick
+// 不同阶段执行——在全部可能触发默认动作的事件上 preventDefault，双保险拦截。
+function handleSideButton(e) {
+  if (e.button === 3 || e.button === 4) {
+    e.preventDefault();
+  }
+}
+["mousedown", "mouseup", "click", "auxclick"].forEach(evt =>
+  document.addEventListener(evt, handleSideButton, { passive: false, capture: true })
+);
+document.addEventListener("mousedown", (e) => {
+  if (e.button === 3) goBack();
+  else if (e.button === 4) goForward();
+});
+// L：在函数入口重命名函数，否则添加标签（对齐 Ghidra Label 上下文行为）
+actHandlers["label-ctx"] = () => {
+  if (!state.selected) { toast("先选择一个地址", true); return; }
+  const fn = findFn(state.selected);
+  if (fn && fn.address === state.selected) renameFunction(fn);
+  else act("add-label");
+};
+// F：Follow Flow——跳到当前指令的跳转目标（对齐 Ghidra Listing 行为）
+actHandlers["follow-flow"] = () => {
+  if (!state.selected || !state.disasmAddrIndex) return;
+  const r = state.disasmAll[state.disasmAddrIndex[state.selected]];
+  if (!r) return;
+  const ref = (r.refs || []).find(x => x.to && !/\[|:| /.test(x.to));
+  if (ref) navigate(ref.to);
+  else toast("当前指令无跳转目标");
+};
+// Ctrl+B：给当前地址加书签
+actHandlers["bookmark-ctx"] = () => addBookmark(state.selected);
+// Ctrl+Shift+1：开关 PCode 字段（对齐 Ghidra Listing 快速开关）
+actHandlers["toggle-pcode"] = () => {
+  state.listingPcode = !state.listingPcode;
+  localStorage.setItem("ghidra_ls_pcode", state.listingPcode ? "1" : "0");
+  state.listingForceScroll = true;
+  loadAllDisasm();
+};
+// 上下箭头：在 Listing 内移动光标并联动明细窗口
+function moveListingCursor(delta) {
+  if (!state.selected || !state.disasmAddrIndex || !state.disasmAll) return;
+  const idx = state.disasmAddrIndex[state.selected];
+  if (idx === undefined) return;
+  const next = state.disasmAll[idx + delta];
+  if (next) navigate(next.address, { noHist: true });
+}
+actHandlers["sel-prev"] = () => moveListingCursor(-1);
+actHandlers["sel-next"] = () => moveListingCursor(1);
+// Ctrl+L：重命名 Decompiler 当前 token（原版在 Decompiler 中为 Retype Variable）
+actHandlers["retype-var"] = () => {
+  const tok = state.selToken;
+  if (!tok) { toast("请先在反编译器窗口中点击一个变量/参数/函数标识符", true); return; }
+  renameDecompToken(tok);
+};
+
+/* ---------- 历史导航 ---------- */
+function pushHistory(addr) {
+  if (state.history[state.histIdx] === addr) return;
+  state.history = state.history.slice(0, state.histIdx + 1);
+  state.history.push(addr);
+  if (state.history.length > 500) state.history.shift();
+  state.histIdx = state.history.length - 1;
+}
+function findFn(addr) {
+  const n = parseInt(addr, 16);
+  for (const f of state.functions) {
+    const s = parseInt(f.address, 16);
+    if (n >= s && (!f.size || n < s + f.size)) return f;
+  }
+  return null;
+}
+function navigate(addr, opts = {}) {
+  requireProgram();
+  if (!opts.noHist) pushHistory(addr);
+  state.selected = addr;
+  state.listingForceScroll = true;
+  $("nav-addr").value = addr;
+  const seq = ++state.reqSeq;
+  busy(true);
+  // 明细：若地址在函数体内则反编译所属函数（对齐 Ghidra 行为）
+  const fn = findFn(addr);
+  const fnAddr = fn ? fn.address : addr;
+  const p = api("/function?addr=" + fnAddr + (fn ? "&decompile=1" : ""));
+  p.then(d => { if (seq === state.reqSeq) state.detail = d; })
+   .catch(e => { if (seq === state.reqSeq) state.detail = null; });
+  api("/xrefs?addr=" + addr).then(d => { if (seq === state.reqSeq) state.xrefs = d; }).catch(() => {});
+  const keepCfg = !!opts.keepCfg;
+  if (!keepCfg) {
+    api("/cfg?addr=" + addr).then(d => { if (seq === state.reqSeq) state.cfg = d; }).catch(() => {});
+  }
+  api("/hex?addr=" + addr + "&length=512").then(d => { if (seq === state.reqSeq) state.hex = d; }).catch(() => {});
+  const cfgP = keepCfg ? Promise.resolve(null) : api("/cfg?addr=" + addr).catch(() => null);
+  Promise.all([p.catch(() => null), api("/xrefs?addr=" + addr).catch(() => null), cfgP])
+    .then(() => { if (seq === state.reqSeq) { busy(false); renderAllDetail(keepCfg); updateStatusBar(); } });
+  renderListing();
+  renderNavband();
+  updateStatusBar();
+  ensureInListing(addr);
+}
+function goBack() { if (state.histIdx > 0) { state.histIdx--; navigate(state.history[state.histIdx], { noHist: true }); } }
+function goForward() { if (state.histIdx < state.history.length - 1) { state.histIdx++; navigate(state.history[state.histIdx], { noHist: true }); } }
+
+/* ---------- 导航带 ---------- */
+function renderNavband() {
+  document.querySelectorAll('[data-act="back"]').forEach(b => { b.disabled = state.histIdx <= 0; });
+  document.querySelectorAll('[data-act="forward"]').forEach(b => { b.disabled = state.histIdx >= state.history.length - 1; });
+  const s = state.selected ? state.selected : (state.prog ? state.prog.minAddress : "");
+  $("nav-addr").value = s;
+  const fn = state.selected ? findFn(state.selected) : null;
+  $("nav-prog").textContent = state.prog
+    ? state.prog.name + "  —  " + state.prog.language + "  ·  " + state.prog.functionCount + " 个函数" +
+      (fn ? "  |  " + fn.name : "")
+    : "";
+}
+$("nav-addr").onkeydown = (e) => { if (e.key === "Enter") { const a = normAddr($("nav-addr").value); if (a) navigate(a); } };
+
+
+/* ---------- 窗口/Dock 渲染 ---------- */
+function renderDocks() {
+  const saved = loadWinsPref();
+  for (const d of WIN_DEFS) {
+    wins[d.id].visible = saved[d.id] !== false;
+  }
+  ["left", "right", "bottom"].forEach(dock => {
+    const tabsEl = $(dock + "-tabs"), bodyEl = $(dock + "-body");
+    tabsEl.innerHTML = ""; bodyEl.innerHTML = "";
+    const ids = DOCK_ORDER[dock].filter(id => winVisible(id));
+    if (ids.length === 0) { tabsEl.style.display = "none"; return; }
+    tabsEl.style.display = "flex";
+    // 默认激活第一个可见窗口（保留上次激活）
+    const prev = wins[dock + "-active"] || ids[0];
+    let active = ids.includes(prev) ? prev : ids[0];
+    ids.forEach(id => {
+      const def = wins[id].def;
+      const tab = document.createElement("div");
+      tab.className = "dock-tab" + (id === active ? " active" : "");
+      tab.innerHTML = '<span>' + def.icon + " " + def.title + '</span><span class="x" title="Close window">✕</span>';
+      tab.onclick = (e) => { if (e.target.classList.contains("x")) { setWinVisible(id, false); } else { activateWin(id); } };
+      // 窗口 tab 拖拽重排（对齐 Ghidra 窗口管理）
+      tab.draggable = true;
+      tab.addEventListener("dragstart", (e) => { e.dataTransfer.setData("text/plain", id); tab.classList.add("drag"); });
+      tab.addEventListener("dragend", () => tab.classList.remove("drag"));
+      tab.addEventListener("dragover", (e) => { e.preventDefault(); });
+      tab.addEventListener("drop", (e) => {
+        e.preventDefault();
+        const src = e.dataTransfer.getData("text/plain");
+        const dst = id;
+        if (!src || src === dst || wins[src].def.dock !== dock) return;
+        const arr = DOCK_ORDER[dock].filter(x => winVisible(x));
+        const si = arr.indexOf(src), di = arr.indexOf(dst);
+        arr.splice(si, 1);
+        arr.splice(di, 0, src);
+        const vis = new Set(arr);
+        const rest = DOCK_ORDER[dock].filter(x => !vis.has(x));
+        DOCK_ORDER[dock] = arr.concat(rest);
+        saveWinsPref();
+        renderDocks();
+      });
+      tabsEl.appendChild(tab);
+      const win = document.createElement("div");
+      win.className = "win" + (id === active ? " active" : "");
+      win.id = "win-" + id;
+      win.innerHTML = winTemplate(id);
+      bodyEl.appendChild(win);
+      bindWinEvents(id);
+    });
+    wins[dock + "-active"] = active;
+    renderWinContent(active);
+  });
+  const dockEls = { left: $("left-dock"), right: $("right-dock"), bottom: $("bottom-dock") };
+  ["left", "right", "bottom"].forEach(dock => {
+    const any = DOCK_ORDER[dock].some(id => winVisible(id));
+    if (dock === "left") dockEls.left.style.display = any ? "" : "none";
+    if (dock === "right") dockEls.right.style.display = any ? "" : "none";
+    if (dock === "bottom") dockEls.bottom.style.display = any ? "" : "none";
+  });
+  const lv = DOCK_ORDER.left.some(id => winVisible(id)), rv = DOCK_ORDER.right.some(id => winVisible(id));
+  $("split-lr").style.display = (lv && true) ? "" : "none";
+  $("split-cr").style.display = (rv && true) ? "" : "none";
+}
+function activateWin(id) {  const dock = wins[id].def.dock;
+  wins[dock + "-active"] = id;
+  document.querySelectorAll("#" + dock + "-body .win").forEach(w => w.classList.remove("active"));
+  const w = $("win-" + id); if (w) w.classList.add("active");
+  document.querySelectorAll("#" + dock + "-tabs .dock-tab").forEach((t, i) => {
+    t.classList.toggle("active", DOCK_ORDER[dock].filter(x => winVisible(x))[i] === id);
+  });
+  renderWinContent(id);
+  // Call Graph 首次切换到该窗口时自动加载，不再要求用户手动点刷新
+  if (id === "callgraph" && !state.callgraph && !state.cgLoading) {
+    loadCallgraph();
+  }
+}
+function setWinVisible(id, v) {
+  wins[id].visible = v;
+  saveWinsPref();
+  renderDocks();
+  renderWindowMenu();
+}
+/* Window 菜单：对齐 Ghidra Window 菜单的勾选式窗口开关 */
+function renderWindowMenu() {
+  const pop = $("window-menu-pop");
+  if (!pop) return;
+  pop.innerHTML = "";
+  WIN_DEFS.forEach(d => {
+    const b = document.createElement("button");
+    const chk = document.createElement("span");
+    chk.className = "chk";
+    chk.textContent = winVisible(d.id) ? "✓" : "";
+    const t = document.createElement("span");
+    t.textContent = d.title;
+    b.appendChild(chk); b.appendChild(t);
+    b.onclick = (e) => {
+      e.stopPropagation();
+      setWinVisible(d.id, !winVisible(d.id));
+    };
+    pop.appendChild(b);
+  });
+}
+function winTemplate(id) {
+  switch (id) {
+    case "functions":
+      return '<div class="win-head"><span class="wtitle">函数</span><input id="fn-search" placeholder="按名称筛选…"><span class="tcount" id="fn-count"></span></div><div class="win-body"><table class="gtab" style="width:max-content"><thead><tr><th>地址</th><th>名称</th></tr></thead><tbody id="fn-tbody"></tbody></table></div>';
+    case "symbols":
+      return '<div class="win-head"><span class="wtitle">符号表</span><input id="sym-search" placeholder="搜索符号…"></div><div class="win-body"><table class="gtab"><thead><tr><th>名称</th><th>地址</th><th>类型</th></tr></thead><tbody id="sym-tbody"></tbody></table></div>';
+    case "datatypes":
+      return '<div class="win-head"><span class="wtitle">数据类型管理器</span><button class="tb" id="dt-new-struct" title="新建结构体">结构体</button><button class="tb" id="dt-new-enum" title="新建枚举">枚举</button><button class="tb" id="dt-new-union" title="新建联合">联合</button><input id="dt-search" placeholder="搜索数据类型…"></div><div class="win-body" id="dt-body"></div>';
+    case "tree":
+      return '<div class="win-body" id="tree-body"></div>';
+    case "decomp":
+      return '<div class="win-head"><span class="wtitle">反编译器</span><span class="tcount" id="decomp-title"></span></div><div class="win-body" id="decomp-body"><div class="dim" style="padding:10px">选择函数查看伪代码（点击标识符可重命名）</div></div>';
+    case "xrefs":
+      return '<div class="win-head"><span class="wtitle">引用</span><span class="tcount" id="xrefs-title"></span></div><div class="win-body"><div id="xrefs-body" style="padding:6px;font-family:Consolas,monospace;font-size:12px"></div></div>';
+    case "cfg":
+      return '<div class="win-head"><span class="wtitle">函数图</span></div><div class="win-body" id="cfg-body"></div>';
+    case "callgraph":
+      return '<div class="win-head"><span class="wtitle">调用图</span><button data-act="reload-cg" style="padding:0 6px" title="重新加载">⟳</button></div><div class="win-body" id="cg-body"></div>';
+    case "hex":
+      return '<div class="win-head"><span class="wtitle">十六进制</span><input id="hex-addr" placeholder="地址…" style="max-width:140px"><span class="tcount" id="hex-range"></span></div><div class="win-body"><table class="gtab" id="hex-table"></table></div>';
+    case "console":
+      return '<div class="win-head"><span class="wtitle">控制台</span><button id="console-clear" style="padding:0 8px">清空</button></div><div class="win-body" id="console-body"></div>';
+    case "bookmarks":
+      return '<div class="win-head"><span class="wtitle">书签</span><button id="bm-add" style="padding:0 8px">+ 添加书签…</button></div><div class="win-body"><table class="gtab"><thead><tr><th>地址</th><th>类型</th><th>注释</th><th></th></tr></thead><tbody id="bm-tbody"></tbody></table></div>';
+    case "strings":
+      return '<div class="win-head"><span class="wtitle">已定义字符串</span><input id="str-filter" placeholder="筛选…"></div><div class="win-body"><table class="gtab"><thead><tr><th>地址</th><th>值</th></tr></thead><tbody id="str-tbody"></tbody></table></div>';
+    case "imports":
+      return '<div class="win-head"><span class="wtitle">导入表</span></div><div class="win-body"><table class="gtab"><thead><tr><th>名称</th><th>命名空间</th></tr></thead><tbody id="imp-tbody"></tbody></table></div>';
+    case "segments":
+      return '<div class="win-head"><span class="wtitle">内存映射</span></div><div class="win-body"><table class="gtab"><thead><tr><th>名称</th><th>起始</th><th>结束</th><th>大小</th><th>R</th><th>W</th><th>X</th></tr></thead><tbody id="seg-tbody"></tbody></table></div>';
+    default: return '<div class="win-body"></div>';
+  }
+}
+
+/* 窗口内控件事件绑定（renderDocks 创建窗口后调用；脚本解析期元素尚不存在，不能顶层绑定） */
+function bindWinEvents(id) {
+  const on = (elId, ev, fn) => { const el = $(elId); if (el) el.addEventListener(ev, fn); };
+  if (id === "functions") on("fn-search", "input", renderFunctions);
+  if (id === "symbols") on("sym-search", "input", (e) => searchSymbols(e.target.value.trim()));
+  if (id === "datatypes") {
+    on("dt-search", "input", (e) => searchDatatypes(e.target.value.trim()));
+    on("dt-new-struct", "click", () => newDType("structure"));
+    on("dt-new-enum", "click", () => newDType("enum"));
+    on("dt-new-union", "click", () => newDType("union"));
+  }
+  if (id === "hex") on("hex-addr", "keydown", (e) => { if (e.key === "Enter") loadHex(normAddr($("hex-addr").value)); });
+  if (id === "strings") on("str-filter", "input", (e) => loadStrings(e.target.value.trim()));
+  if (id === "bookmarks") on("bm-add", "click", () => addBookmark(state.selected));
+  if (id === "console") on("console-clear", "click", () => { $("console-body").innerHTML = ""; });
+  if (id === "callgraph") { const b = document.querySelector("#win-callgraph [data-act='reload-cg']"); if (b) b.onclick = loadCallgraph; }
+}
+
+/* ---------- 通用渲染辅助 ---------- */
+function fillTable(tbodyId, rows, makeRow, emptyText) {
+  const tb = $(tbodyId);
+  if (!tb) return;
+  tb.innerHTML = "";
+  if (!rows || rows.length === 0) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 9; td.textContent = emptyText || "(empty)"; td.style.color = "var(--dim)";
+    tr.appendChild(td); tb.appendChild(tr);
+    return;
+  }
+  rows.forEach(r => {
+    const tr = document.createElement("tr");
+    tr.className = "row";
+    const cells = makeRow(r, tr);
+    // makeRow 可返回单个 td 或多个 td（数组）——与 thead 多列对齐
+    (Array.isArray(cells) ? cells : [cells]).forEach(c => { if (c) tr.appendChild(c); });
+    tb.appendChild(tr);
+  });
+}
+function addrCell(addr, extra) {
+  const td = document.createElement("td");
+  td.className = "ins-addr";
+  td.textContent = addr;
+  if (extra) td.dataset[extra] = addr;
+  return td;
+}
+function bindRowJump(tr, addr) {
+  tr.addEventListener("click", () => navigate(addr));
+  tr.addEventListener("contextmenu", (e) => { e.preventDefault(); showCtxMenu(e, addr); });
+}
+
+/* ---------- 窗口内容渲染 ---------- */
+function renderWinContent(id) {
+  switch (id) {
+    case "functions": renderFunctions(); break;
+    case "symbols":
+      if (state.symbolsLoaded) renderSymbols();
+      else { state.symbolsLoaded = true; loadSymbols(); }
+      break;
+    case "datatypes":
+      if (state.datatypes.length) renderDatatypes();
+      else searchDatatypes("");
+      break;
+    case "tree": renderTree(); break;
+    case "decomp": renderDecompiler(); break;
+    case "xrefs": renderXrefs(); break;
+    case "cfg": renderCfg(); break;
+    case "callgraph": renderCallgraph(); break;
+    case "hex": renderHex(); break;
+    case "bookmarks": renderBookmarks(); break;
+    case "strings": loadStrings(); break;
+    case "imports": loadImports(); break;
+    case "segments": loadSegments(); break;
+  }
+}
+function renderAllDetail(skipCfg) {
+  renderDecompiler(); renderXrefs();
+  if (!skipCfg) renderCfg();
+  renderHex(); renderListing();
+}
+
+/* ---------- Functions 窗口 ---------- */
+function renderFunctions() {
+  const q = ($("fn-search") || {}).value || "";
+  const items = state.functions.filter(f => !q || f.name.toLowerCase().includes(q.toLowerCase()));
+  fillTable("fn-tbody", items, (f, tr) => {
+    const ext = f.size === 1 && f.callingConvention === "unknown" ? " <span style='color:var(--dim);font-size:10px'>(ext)</span>" : "";
+    const tdName = document.createElement("td");
+    tdName.innerHTML = esc(f.name) + ext;
+    tdName.style.cursor = "pointer";
+    // 名称列：内容宽但留有最小宽度（短函数名时列背景不至于太窄露出空白）；
+    // 长名仍按内容扩展，且整体不随窗口/右边框伸缩
+    tdName.style.minWidth = "150px";
+    tdName.title = f.name;
+    const tdAddr = document.createElement("td");
+    tdAddr.className = "ins-addr";
+    tdAddr.textContent = f.address;
+    tdAddr.ondblclick = (e) => { e.stopPropagation(); renameFunction(f); };
+    tr.addEventListener("click", () => navigate(f.address));
+    tr.addEventListener("contextmenu", (e) => { e.preventDefault(); showCtxMenu(e, f.address); });
+    return [tdAddr, tdName];
+  }, "（无函数）");
+  const c = $("fn-count"); if (c) c.textContent = items.length + " / " + state.functions.length;
+}
+function renameFunction(f) {
+  promptDialog("重命名函数", f.name + " 的新名称（地址 " + f.address + "）", f.name, async (name) => {
+    if (!name || name === f.name) return;
+    try {
+      await api("/rename/function", { method: "POST", body: { addr: f.address, name } });
+      toast("已重命名: " + name);
+      updateUndoState();
+      await refreshFunctions();
+      if (state.selected === f.address) navigate(state.selected);
+    } catch (e) { toast("重命名失败: " + e.message, true); }
+  });
+}
+
+/* ---------- Symbol Table 窗口 ---------- */
+async function searchSymbols(q) {
+  try { state.symbols = (await api("/search/symbols?query=" + encodeURIComponent(q || "") + "&limit=2000")).items || []; }
+  catch (e) { state.symbols = []; }
+  renderSymbols();
+}
+function loadSymbols() { searchSymbols(""); }
+function renderSymbols() {
+  fillTable("sym-tbody", state.symbols, (s, tr) => {
+    const tdName = document.createElement("td");
+    tdName.textContent = s.name || "";
+    tdName.style.fontWeight = "600";
+    const tdAddr = document.createElement("td");
+    tdAddr.className = "ins-addr";
+    tdAddr.textContent = s.address || "";
+    const tdType = document.createElement("td");
+    tdType.style.color = "var(--dim)";
+    tdType.textContent = s.type || "";
+    tr.addEventListener("click", () => { if (s.address) navigate(s.address); });
+    return [tdName, tdAddr, tdType];
+  }, "输入关键字搜索符号");
+}
+$("sym-search") && ($("sym-search").addEventListener("input", (e) => searchSymbols(e.target.value.trim())));
+
+/* ---------- Data Type Manager 窗口 ---------- */
+async function searchDatatypes(q) {
+  try { state.datatypes = (await api("/datatypes?query=" + encodeURIComponent(q || ""))).items || []; }
+  catch (e) { state.datatypes = []; }
+  renderDatatypes();
+}
+function renderDatatypes() {
+  const body = $("dt-body");
+  if (!body) return;
+  body.innerHTML = "";
+  if (!state.datatypes.length) { body.innerHTML = '<div style="padding:8px;color:var(--dim)">（无数据类型）</div>'; return; }
+  const ul = document.createElement("ul");
+  ul.className = "tree";
+  state.datatypes.slice(0, 200).forEach(dt => {
+    const li = document.createElement("li");
+    const row = document.createElement("div");
+    row.className = "trow";
+    row.innerHTML = '<span class="ticon">◫</span><span>' + esc(dt.name) + '</span><span class="tcount">' + esc(dt.path) + "</span>";
+    row.title = "单击：查看类型路径 · 双击：编辑类型 · 右键：设为类型/更多";
+    // 单击仅查看（预览），不再直接修改程序（避免误把地址设成类型、清掉指令）；
+    // “设为当前地址类型”在右键菜单里
+    row.onclick = () => toast("类型 " + dt.name + "（" + dt.path + "）");
+    row.ondblclick = () => openDTEditor(dt.path, dt.name);
+    row.oncontextmenu = (e) => { e.preventDefault(); showDTCtxMenu(e, dt); };
+    li.appendChild(row); ul.appendChild(li);
+  });
+  body.appendChild(ul);
+}
+
+/* ---------- 数据类型编辑器（结构体/联合/枚举） ---------- */
+let dtEditPath = null, dtEditKind = null;
+function dtEditMsg(text, isErr) {
+  const r = $("dt-edit-result");
+  if (r) r.innerHTML = '<div style="' + (isErr ? "color:var(--red)" : "color:var(--dim)") + ';padding:2px 0">' + esc(text) + "</div>";
+}
+async function openDTEditor(path, name) {
+  const dlg = $("dlg-dt-edit");
+  $("dlg-edit-close"); // noop guard
+  dtEditPath = path; dtEditKind = null;
+  $("dt-edit-title").textContent = "数据类型编辑器 — " + (name || path);
+  $("dt-edit-result").innerHTML = "";
+  $("dt-edit-items").innerHTML = '<div style="color:var(--dim);padding:6px">加载中…</div>';
+  dlg.showModal();
+  try {
+    const d = await api("/datatype/detail?path=" + encodeURIComponent(path));
+    dtEditKind = d.kind;
+    if (d.kind === "enum") {
+      $("dt-edit-new-type").placeholder = "值（整数）";
+      $("dt-edit-add").textContent = "添加枚举值";
+    } else if (d.kind === "structure" || d.kind === "union") {
+      $("dt-edit-new-type").placeholder = "类型名（如 dword / char [4]）";
+      $("dt-edit-add").textContent = "添加成员";
+    }
+    renderDTEditItems(d);
+  } catch (e) {
+    dtEditKind = null;
+    $("dt-edit-items").innerHTML = "";
+    dtEditMsg("加载失败：" + e.message, true);
+  }
+}
+function renderDTEditItems(d) {
+  const box = $("dt-edit-items");
+  box.innerHTML = "";
+  $("dt-edit-title").textContent = "数据类型编辑器 — " + d.path + "（" + ({ enum: "枚举 " + d.size + " 字节", structure: "结构体 " + d.size + " 字节", union: "联合 " + d.size + " 字节" }[d.kind] || d.kind) + "）";
+  if (!d.items || !d.items.length) {
+    box.innerHTML = '<div style="color:var(--dim);padding:6px">（空类型，在下方添加成员）</div>';
+    return;
+  }
+  d.items.forEach(it => {
+    const row = document.createElement("div");
+    row.style.cssText = "display:flex;gap:6px;align-items:center;margin:2px 0";
+    const nameInp = document.createElement("input");
+    nameInp.value = it.name || "";
+    nameInp.title = "成员名";
+    nameInp.style.flex = "1";
+    const valInp = document.createElement("input");
+    if (d.kind === "enum") {
+      valInp.value = it.value !== undefined && it.value !== null ? String(it.value) : "";
+      valInp.title = "枚举值";
+    } else {
+      valInp.value = it.type || "";
+      valInp.title = "成员类型";
+    }
+    valInp.style.flex = "1";
+    const delBtn = document.createElement("button");
+    delBtn.textContent = "✕";
+    delBtn.title = "删除成员";
+    delBtn.onclick = async () => {
+      try {
+        await api("/datatype/member", { method: "POST", body: { op: "remove", path: dtEditPath, member: it.name } });
+        openDTEditor(dtEditPath, d.name);
+      } catch (e) { dtEditMsg("删除失败：" + e.message, true); }
+    };
+    nameInp.onchange = async () => {
+      if (!nameInp.value.trim() || nameInp.value.trim() === it.name) return;
+      try {
+        await api("/datatype/member", { method: "POST", body: { op: "rename", path: dtEditPath, member: it.name, newName: nameInp.value.trim() } });
+        openDTEditor(dtEditPath, d.name);
+      } catch (e) { dtEditMsg("重命名失败：" + e.message, true); }
+    };
+    valInp.onchange = async () => {
+      if (d.kind === "enum") {
+        const v = Number(valInp.value);
+        if (isNaN(v)) return;
+        try {
+          await api("/datatype/member", { method: "POST", body: { op: "value", path: dtEditPath, member: it.name, value: v } });
+          openDTEditor(dtEditPath, d.name);
+        } catch (e) { dtEditMsg("改值失败：" + e.message, true); }
+      } else if (valInp.value.trim() && valInp.value.trim() !== it.type) {
+        // 类型变更 = 删除原成员 + 尾部追加同名成员（简化实现）
+        try {
+          await api("/datatype/member", { method: "POST", body: { op: "remove", path: dtEditPath, member: it.name } });
+          await api("/datatype/member", { method: "POST", body: { op: "add", path: dtEditPath, name: it.name, type: valInp.value.trim() } });
+          openDTEditor(dtEditPath, d.name);
+        } catch (e) { dtEditMsg("改类型失败：" + e.message, true); }
+      }
+    };
+    row.appendChild(nameInp); row.appendChild(valInp); row.appendChild(delBtn);
+    box.appendChild(row);
+  });
+}
+function dtEditAdd() {
+  if (!dtEditPath || !dtEditKind) return;
+  const name = $("dt-edit-new-name").value.trim();
+  const val = $("dt-edit-new-type").value.trim();
+  if (!name) { dtEditMsg("请填写成员名", true); return; }
+  const op = dtEditKind === "enum" ? "add" : "add";
+  const body = { op, path: dtEditPath, name };
+  if (dtEditKind === "enum") {
+    const v = Number(val);
+    if (isNaN(v)) { dtEditMsg("请填写整数枚举值", true); return; }
+    body.value = v;
+  } else {
+    if (!val) { dtEditMsg("请填写成员类型", true); return; }
+    body.type = val;
+  }
+  api("/datatype/member", { method: "POST", body }).then(async () => {
+    $("dt-edit-new-name").value = ""; $("dt-edit-new-type").value = "";
+    dtEditMsg("");
+    const d = await api("/datatype/detail?path=" + encodeURIComponent(dtEditPath));
+    renderDTEditItems(d);
+  }).catch(e => dtEditMsg("添加失败：" + e.message, true));
+}
+function showDTCtxMenu(e, dt) {
+  const m = $("ctx-menu");
+  m.innerHTML = "";
+  const add = (label, fn) => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.onclick = () => { m.style.display = "none"; fn(); };
+    m.appendChild(b);
+  };
+  add("编辑类型…", () => openDTEditor(dt.path, dt.name));
+  add("设为当前地址类型", () => setTypeAt(state.selected, dt.name));
+  add("删除类型…", () => {
+    if (!confirm("删除数据类型 " + dt.path + "？")) return;
+    api("/datatype/delete", { method: "POST", body: { path: dt.path } })
+      .then(() => { toast("已删除 " + dt.path); searchDatatypes($("dt-search") ? $("dt-search").value.trim() : ""); })
+      .catch(err => toast("删除失败: " + err.message, true));
+  });
+  m.style.display = "block";
+  const r = m.getBoundingClientRect();
+  m.style.left = Math.min(e.clientX, window.innerWidth - r.width - 8) + "px";
+  m.style.top = Math.min(e.clientY, window.innerHeight - r.height - 8) + "px";
+}
+function newDType(kind) {
+  requireProgram();
+  const label = { structure: "结构体", enum: "枚举", union: "联合" }[kind] || "类型";
+  promptDialog("新建" + label, "名称（不包含空格和 /）", "", async (name) => {
+    if (!name) return;
+    try {
+      const d = await api("/datatype/new", { method: "POST", body: { kind, name } });
+      toast("已创建 " + d.path);
+      searchDatatypes($("dt-search") ? $("dt-search").value.trim() : "");
+      openDTEditor(d.path, name);
+    } catch (e) { toast("创建失败: " + e.message, true); }
+  });
+}
+$("dt-edit-add") && ($("dt-edit-add").onclick = dtEditAdd);
+$("dt-edit-close") && ($("dt-edit-close").onclick = () => { $("dlg-dt-edit").close(); blurActive(); });
+$("dt-edit-del") && ($("dt-edit-del").onclick = () => {
+  if (!dtEditPath) return;
+  if (!confirm("删除数据类型 " + dtEditPath + "？")) return;
+  api("/datatype/delete", { method: "POST", body: { path: dtEditPath } })
+    .then(() => { $("dlg-dt-edit").close(); blurActive(); toast("已删除 " + dtEditPath); searchDatatypes($("dt-search") ? $("dt-search").value.trim() : ""); })
+    .catch(e => dtEditMsg("删除失败：" + e.message, true));
+});
+
+/* ---------- Program Tree 窗口 ---------- */
+function renderTree() {
+  const body = $("tree-body");
+  if (!body) return;
+  body.innerHTML = "";
+  if (!state.prog) { body.innerHTML = '<div style="padding:8px;color:var(--dim)">（无程序）</div>'; return; }
+  const ul = document.createElement("ul");
+  ul.className = "tree";
+  const prog = treeNode(ul, "▾", "📄", state.prog.name + ' <span class="tcount">(' + state.prog.functionCount + " 个函数)</span>", null);
+  const nodes = [
+    { label: "函数 (" + state.functions.length + ")", icon: "ƒ", action: () => activateWin("functions") },
+    { label: "符号表", icon: "≡", action: () => activateWin("symbols") },
+    { label: "数据类型", icon: "◫", action: () => activateWin("datatypes") },
+    { label: "已定义字符串", icon: "❝", action: () => activateWin("strings") },
+    { label: "导入表", icon: "⇢", action: () => activateWin("imports") },
+    { label: "内存映射", icon: "▦", action: () => activateWin("segments") },
+    { label: "书签", icon: "★", action: () => activateWin("bookmarks") },
+  ];
+  nodes.forEach(n => {
+    const li = treeNode(prog.ul, "▸", n.icon, n.label, n.action);
+    if (n.label.startsWith("Functions")) {
+      li._full = true;
+      state.functions.slice(0, 500).forEach(f => {
+        const li2 = document.createElement("li");
+        const r = document.createElement("div");
+        r.className = "trow";
+        r.innerHTML = '<span style="color:var(--dim)">' + esc(f.address) + "</span> " + esc(f.name);
+        r.onclick = () => navigate(f.address);
+        li2.appendChild(r);
+        li.ul.appendChild(li2);
+      });
+    }
+  });
+  body.appendChild(ul);
+}
+function treeNode(parentUl, caret, icon, label, action) {
+  const li = document.createElement("li");
+  const row = document.createElement("div");
+  row.className = "trow";
+  const c = document.createElement("span");
+  c.className = "tcaret"; c.textContent = caret;
+  row.appendChild(c);
+  const ic = document.createElement("span");
+  ic.className = "ticon"; ic.textContent = icon;
+  row.appendChild(ic);
+  const lab = document.createElement("span");
+  lab.innerHTML = label;
+  row.appendChild(lab);
+  li.appendChild(row);
+  const ul = document.createElement("ul");
+  li.appendChild(ul);
+  if (action) row.onclick = action; else row.onclick = () => c.textContent = c.textContent === "▸" ? "▾" : "▸", ul.classList.toggle("collapsed");
+  parentUl.appendChild(li);
+  return { ul, li };
+}
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+
+/* ---------- Listing（中央反汇编，虚拟滚动） ---------- */
+const DISASM_CHUNK = 20000;
+let listingBodyEl = null;
+function renderListing() {
+  const cbody = $("center-body");
+  if (!cbody) return;
+  const prevScrollTop = listingBodyEl ? listingBodyEl.scrollTop : 0;
+  if (!state.prog) { cbody.innerHTML = '<div style="padding:24px;color:var(--dim);text-align:center">尚未打开程序 — 请使用“文件 → 导入文件…”上传二进制<br><br><button data-act="import">导入文件…</button></div>'; listingBodyEl = null; return; }
+  if (!state.disasmAll) { cbody.innerHTML = '<div style="padding:24px;color:var(--dim);text-align:center">正在加载反汇编…</div>'; listingBodyEl = null; return; }
+  if (!state.disasmAll.length && state.selected) {
+    // 外部导入/无指令地址：占位提示
+    const fn = findFn(state.selected);
+    cbody.innerHTML =
+      '<div class="win-head"><span class="wtitle">反汇编列表</span><span class="tcount" id="ls-range" style="margin-left:auto"></span></div>' +
+      '<div style="padding:24px;color:var(--dim);font-family:Consolas,monospace;text-align:center">' +
+      '<b style="color:var(--accent-fg)">' + esc(fn ? fn.name : state.selected) + '</b> @ ' + esc(state.selected) +
+      '<br><br>该地址为外部导入符号 / 无本地指令<br><br>' +
+      '<button id="ls-refs-btn">查看引用</button>' +
+      '</div>';
+    const rb = $("ls-refs-btn");
+    if (rb) rb.onclick = () => { activateWin("xrefs"); renderXrefs(); };
+    const rg = $("ls-range");
+    if (rg) rg.textContent = "无指令";
+    listingBodyEl = null;
+    return;
+  }
+  cbody.innerHTML = "";
+  const head = document.createElement("div");
+  head.className = "win-head";
+  head.innerHTML = '<span class="wtitle">反汇编列表</span><button class="tb' + (state.listingBytes ? " on" : "") + '" id="ls-bytes" title="显示/隐藏机器码字节">字节</button><button class="tb' + (state.listingPcode ? " on" : "") + '" id="ls-pcode" title="显示/隐藏 PCode 字段（Ctrl+Shift+1）">PCode</button><span class="tcount" id="ls-range" style="margin-left:auto"></span>';
+  cbody.appendChild(head);
+  const wrap = document.createElement("div");
+  wrap.style.cssText = "flex:1;overflow:auto;position:relative;background:var(--listing-bg)";
+  const table = document.createElement("table");
+  table.className = "gtab";
+  // 列宽由 computeColWidths 按全量内容一次性计算，加载过程不再变化；
+  // Bytes / PCode 列可开关，Mnemonic 合并进 Instruction 列（指令加粗）
+  const cw = state.colWidths || { addr: 90, bytes: 150, ins: 480 };
+  const showB = state.listingBytes;
+  const showP = state.listingPcode;
+  table.innerHTML =
+    "<colgroup><col style='width:" + cw.addr + "px'>" +
+    (showB ? "<col style='width:" + cw.bytes + "px'>" : "") +
+    "<col style='width:" + cw.ins + "px'>" +
+    (showP ? "<col style='width:" + (state.colWidths.pcode || 230) + "px'>" : "") +
+    "</colgroup>" +
+    "<thead><tr><th>地址</th>" + (showB ? "<th>字节</th>" : "") +
+    "<th>指令</th>" + (showP ? "<th>PCode</th>" : "") + "</tr></thead>";
+  const tbody = document.createElement("tbody");
+  table.appendChild(tbody);
+  wrap.appendChild(table);
+  cbody.appendChild(wrap);
+  listingBodyEl = wrap;
+  $("ls-bytes").onclick = () => {
+    state.listingBytes = !state.listingBytes;
+    localStorage.setItem("ghidra_ls_bytes", state.listingBytes ? "1" : "0");
+    renderListing();
+  };
+  $("ls-pcode").onclick = () => {
+    state.listingPcode = !state.listingPcode;
+    localStorage.setItem("ghidra_ls_pcode", state.listingPcode ? "1" : "0");
+    state.listingForceScroll = true;
+    loadAllDisasm();
+  };
+  // 虚拟滚动：只渲染可视窗口附近的显示行，滚动时按帧更新窗口
+  let scrollRaf = 0;
+  wrap.addEventListener("scroll", () => {
+    if (scrollRaf) return;
+    scrollRaf = requestAnimationFrame(() => {
+      scrollRaf = 0;
+      renderListingRows();
+    });
+  }, { passive: true });
+  wrap.addEventListener("wheel", () => { state.listingForceScroll = false; }, { passive: true });
+  renderListingRows();
+  if (state.listingForceScroll) {
+    state.listingForceScroll = false;
+    scrollListingToSelection();
+  } else if (prevScrollTop > 0) {
+    wrap.scrollTop = prevScrollTop;
+    renderListingRows();
+  }
+}
+const LISTING_ROW_H = 24;      // 与 CSS 中 #center-body table.gtab td 的固定高度一致
+const LISTING_BUFFER = 40;     // 可视窗口上下多渲染的行数
+const PCODE_LINE_H = 15;       // PCode 额外每行的估算高度（PCode 开启时行会撑高）
+
+/* 估算一个显示行的高度：PCode 多条换行时按条数累加（单条不折行，行高只与条数相关） */
+function displayRowHeight(d) {
+  if (d.kind === "ins") {
+    const n = (d.r.pcode || []).length;
+    return LISTING_ROW_H + (n > 1 ? (n - 1) * PCODE_LINE_H : 0);
+  }
+  return LISTING_ROW_H;
+}
+/* 由显示行数组生成“行高前缀和”数组（heights[i] = 前 i+1 行累计高度） */
+function buildDisplayHeights(display) {
+  const hs = new Array(display.length);
+  let acc = 0;
+  for (let i = 0; i < display.length; i++) {
+    acc += displayRowHeight(display[i]);
+    hs[i] = acc;
+  }
+  return hs;
+}
+
+function listingSpacer(tbody, height, span) {
+  const tr = document.createElement("tr");
+  const td = document.createElement("td");
+  td.colSpan = span;
+  td.style.height = height + "px";
+  td.style.padding = "0";
+  td.style.border = "none";
+  td.style.background = "transparent";
+  tr.appendChild(td);
+  tbody.appendChild(tr);
+}
+
+function renderListingRow(tbody, d, SPAN) {
+  const r = d.r;
+  if (d.kind === "fn") {
+    const htr = document.createElement("tr");
+    htr.className = "fn-header";
+    const htd = document.createElement("td");
+    htd.colSpan = SPAN;
+    const sig = r.funcSignature || (r.funcName + "()");
+    htd.textContent = sig + "  @" + r.address;
+    htd.title = htd.textContent;
+    htr.appendChild(htd);
+    htr.addEventListener("click", () => navigate(r.address));
+    htr.addEventListener("contextmenu", (e) => { e.preventDefault(); showCtxMenu(e, r.address); });
+    tbody.appendChild(htr);
+    return;
+  }
+  if (d.kind === "comment") {
+    const ctr = document.createElement("tr");
+    ctr.className = "cmt-row" + (d.css ? " " + d.css : "");
+    const ctd = document.createElement("td");
+    ctd.colSpan = SPAN;
+    ctd.textContent = d.css === "post" ? "// " + d.text : d.text;
+    ctd.title = d.text;
+    ctr.appendChild(ctd);
+    ctr.addEventListener("click", () => navigate(r.address));
+    tbody.appendChild(ctr);
+    return;
+  }
+  if (d.kind === "label") {
+    const ltr = document.createElement("tr");
+    const ltd = document.createElement("td");
+    ltd.colSpan = SPAN;
+    ltd.style.cssText = "color:var(--accent-fg);padding-left:2em;font-weight:600";
+    ltd.textContent = r.label + ":";
+    ltd.title = r.label;
+    ltr.appendChild(ltd);
+    ltr.addEventListener("click", () => navigate(r.address));
+    tbody.appendChild(ltr);
+    return;
+  }
+  // 指令行
+  const tr = document.createElement("tr");
+  tr.className = "row" + (r.address === state.selected ? " sel" : "");
+  tr.dataset.addr = r.address;
+  const tda = document.createElement("td");
+  tda.className = "ins-addr";
+  tda.textContent = r.address;
+  const tdi = document.createElement("td");
+  tdi.className = "ins-ins";
+  const mneSpan = document.createElement("span");
+  mneSpan.className = "ins-mne";
+  mneSpan.textContent = r.mnemonic;
+  if (r.mnemonic.startsWith("j") || r.mnemonic === "call" || r.mnemonic.startsWith("loop")) {
+    mneSpan.classList.add(r.mnemonic === "call" ? "ins-call" : "ins-branch");
+  }
+  tdi.appendChild(mneSpan);
+  if (r.operands) {
+    const opnd = document.createElement("span");
+    opnd.className = "ins-opnd";
+    opnd.textContent = "  " + r.operands;
+    tdi.appendChild(opnd);
+  }
+  (r.refs || []).forEach(ref => {
+    const a = document.createElement("a");
+    a.className = "ref";
+    a.textContent = "  [" + (ref.name || ref.to) + "]";
+    a.href = "#";
+    a.onclick = (e) => { e.preventDefault(); e.stopPropagation(); navigate(ref.to); };
+    a.title = "-> " + ref.to + " (" + ref.type + ")";
+    tdi.appendChild(a);
+  });
+  if (r.comment) {
+    const cm = document.createElement("span");
+    cm.className = "ins-cmt";
+    cm.textContent = "  // " + r.comment;
+    tdi.appendChild(cm);
+  }
+  tr.appendChild(tda);
+  if (state.listingBytes) {
+    const tdb = document.createElement("td");
+    tdb.textContent = r.bytes || "";
+    tdb.style.color = "var(--dim)";
+    tr.appendChild(tdb);
+  }
+  tr.appendChild(tdi);
+  if (state.listingPcode) {
+    const tdp = document.createElement("td");
+    tdp.className = "pcode-cell";
+    const pcode = r.pcode || [];
+    tdp.textContent = pcode.join("\n");
+    tdp.title = pcode.join("\n");
+    // 点击 PCode 单元格仅停留在该行查看，不触发行级跳转（便于对照指令阅读）
+    tdp.addEventListener("click", (ev) => ev.stopPropagation());
+    tdp.addEventListener("dblclick", (ev) => ev.stopPropagation());
+    tr.appendChild(tdp);
+  }
+  tr.addEventListener("click", () => navigate(r.address));
+  tr.addEventListener("dblclick", () => {
+    const ref = (r.refs || []).find(x => x.to && !/\[|:| /.test(x.to));
+    if (ref) navigate(ref.to);
+  });
+  tr.addEventListener("contextmenu", (e) => { e.preventDefault(); showCtxMenu(e, r.address); });
+  tbody.appendChild(tr);
+}
+
+function renderListingRows() {
+  const wrap = listingBodyEl;
+  if (!wrap) return;
+  const tbody = wrap.querySelector("tbody");
+  // 先记录当前滚动位置。清空 tbody 会让滚动高度瞬间归零，
+  // 浏览器会把 scrollTop 钳到 0；顺序反了就会出现“一滚就跳回第一行”。
+  const savedScrollTop = wrap.scrollTop;
+  tbody.innerHTML = "";
+  const rows = state.disasmDisplay || [];
+  const total = rows.length;
+  const rangeEl = $("ls-range");
+  if (rangeEl) rangeEl.textContent = (state.disasmBase || "") + "  (" + (state.disasmAll ? state.disasmAll.length : 0) + " 条指令)";
+  if (!total) return;
+  const SPAN = 2 + (state.listingBytes ? 1 : 0) + (state.listingPcode ? 1 : 0);
+  const viewH = Math.max(200, wrap.clientHeight || 600);
+  const hs = state.disasmDisplayH;
+  let start = 0, end = total;
+  const topOf = (i) => (i > 0 && hs) ? hs[i - 1] : 0;
+  if (hs) {
+    // 二分定位：start = 滚到顶部前已完整显示的最后一行
+    let lo = 0, hi = total;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (hs[mid] <= savedScrollTop) lo = mid + 1; else hi = mid; }
+    start = Math.max(0, lo - 1 - LISTING_BUFFER);
+    // end = 可视窗口底部覆盖的那一行
+    const target = savedScrollTop + viewH;
+    lo = 0; hi = total;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (hs[mid] < target) lo = mid + 1; else hi = mid; }
+    end = Math.min(total, lo + LISTING_BUFFER);
+    if (end <= start) end = Math.min(total, start + 200);
+  } else {
+    start = Math.max(0, Math.floor(savedScrollTop / LISTING_ROW_H) - LISTING_BUFFER);
+    end = Math.min(total, Math.ceil((savedScrollTop + viewH) / LISTING_ROW_H) + LISTING_BUFFER);
+    if (end <= start) end = Math.min(total, start + 200);
+  }
+  state.listingRange = { start, end };
+  if (start > 0) listingSpacer(tbody, topOf(start), SPAN);
+  for (let i = start; i < end; i++) renderListingRow(tbody, rows[i], SPAN);
+  if (end < total && hs) listingSpacer(tbody, hs[total - 1] - hs[end - 1], SPAN);
+  else if (end < total) listingSpacer(tbody, (total - end) * LISTING_ROW_H, SPAN);
+  // 布局恢复后再还原滚动位置；浏览器会自动 clamp 到合法范围
+  wrap.scrollTop = savedScrollTop;
+}
+
+function scrollListingToSelection() {
+  const wrap = listingBodyEl;
+  if (!wrap || !state.displayAddrIndex || !state.selected) return;
+  const idx = state.displayAddrIndex[state.selected];
+  if (idx === undefined) return;
+  const hs = state.disasmDisplayH;
+  // 选中行的纵向位置（前缀和精确到手头行高）
+  let y0 = 0, rowH = LISTING_ROW_H;
+  if (hs) {
+    y0 = idx > 0 ? hs[idx - 1] : 0;
+    rowH = hs[idx] - (idx > 0 ? hs[idx - 1] : 0);
+  } else {
+    y0 = idx * LISTING_ROW_H;
+  }
+  // 垂直居中：滚动到“选中行中心 = 视口中心”
+  const viewH = Math.max(200, wrap.clientHeight || 600);
+  let target = y0 - (viewH - rowH) / 2;
+  const maxScroll = Math.max(0, wrap.scrollHeight - wrap.clientHeight);
+  wrap.scrollTop = Math.max(0, Math.min(target, maxScroll || target));
+  renderListingRows();
+}
+/* 按全量内容一次性计算 Listing 列宽（等宽字体 px），加载过程中列宽恒定 */
+function computeColWidths(rows) {
+  let a = 8, b = 8, m = 4, o = 8;
+  for (const r of rows) {
+    if (r.address.length > a) a = r.address.length;
+    const bl = (r.bytes || "").length;
+    if (bl > b) b = bl;
+    if (r.mnemonic.length > m) m = r.mnemonic.length;
+    let ol = (r.operands || "").length;
+    for (const ref of (r.refs || [])) ol += 3 + (ref.name || ref.to || "").length;
+    if (r.comment) ol += 4 + r.comment.length;
+    if (ol > o) o = ol;
+  }
+  const cw = 8; // 12.5px 等宽字体字符宽约 8px
+  const pad = 18;
+  let p = 8;
+  for (const r of rows) {
+    for (const line of (r.pcode || [])) if (line.length > p) p = line.length;
+  }
+  return {
+    addr: Math.min(140, a * cw + pad),
+    bytes: Math.min(220, b * cw + pad),
+    // 指令列收紧（上限 620px）：大多数行指令短，太宽的列会把 PCode 挤到右边很远；
+    // 超出部分由单元格省略显示（title 可看全量）
+    ins: Math.min(620, Math.max(360, (o + m + 1) * cw + pad * 2)),
+    // PCode 列宽 = 全文件最长 PCode 条（×等宽字符宽），不折行也能完整容纳；
+    // 200px 保底、1600px 封顶（极端超长条则省略，title 可见全量）
+    pcode: Math.min(1600, Math.max(200, p * cw + pad)),
+  };
+}
+/* 把“指令数组”展开成 Listing 的显示行数组：函数头/标签/注释都是独立行。
+   只保存轻量元数据，真正的 DOM 由 renderListingRows 按可视窗口渲染。 */
+function buildListingDisplayRows(rows) {
+  const out = [];
+  let prevFn = null;
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    if (r.funcName && r.funcName !== prevFn) {
+      out.push({ kind: "fn", r });
+      if (r.funcComment) out.push({ kind: "comment", r, css: "plate", text: r.funcComment });
+      prevFn = r.funcName;
+    }
+    if (r.plateComment) out.push({ kind: "comment", r, css: "plate", text: r.plateComment });
+    if (r.label && r.label !== r.funcName) out.push({ kind: "label", r });
+    if (r.preComment) out.push({ kind: "comment", r, css: "pre", text: r.preComment });
+    out.push({ kind: "ins", r, index: i });
+    if (r.postComment) out.push({ kind: "comment", r, css: "post", text: r.postComment });
+  }
+  return out;
+}
+async function loadAllDisasm() {
+  if (!state.prog || state.disasmLoading) return;
+  state.disasmLoading = true;
+  state.disasmAll = null;
+  state.disasmAddrIndex = null;
+  state.disasmDisplay = null;
+  state.disasmDisplayH = null;
+  state.displayAddrIndex = null;
+  state.listingRange = null;
+  renderListing();
+  try {
+    // 一次性拉取全部指令数据；DOM 只渲染可视窗口。
+    // PCode 字段按需请求：默认关闭，避免 5 万条指令的 PCode 文本撑爆内存/后端。
+    const PAGE = 50000;
+    let all = [];
+    let offset = 0;
+    for (;;) {
+      const pcode = state.listingPcode ? "&pcode=1" : "";
+      const d = await api("/disasm?addr=" + state.prog.minAddress + "&length=" + PAGE + "&offset=" + offset + pcode);
+      const items = d.items || [];
+      all = all.concat(items);
+      if (items.length < PAGE) break;
+      offset += items.length;
+    }
+    state.disasmAll = all;
+    state.disasmBase = all.length ? all[0].address : state.prog.minAddress;
+    state.disasmAddrIndex = {};
+    state.disasmFnMap = {};
+    all.forEach((r, i) => { state.disasmAddrIndex[r.address] = i; });
+    for (const f of state.functions) state.disasmFnMap[f.address] = f.name;
+    state.disasmDisplay = buildListingDisplayRows(all);
+    state.colWidths = computeColWidths(all);   // 先算列宽（displayRowHeight 依赖 pcode 列宽）
+    state.disasmDisplayH = buildDisplayHeights(state.disasmDisplay);
+    state.displayAddrIndex = {};
+    state.disasmDisplay.forEach((d, i) => { if (d.kind === "ins") state.displayAddrIndex[d.r.address] = i; });
+    state.listingForceScroll = true;
+    log("反汇编列表：已加载 " + all.length + " 条指令（虚拟滚动渲染）", "dim");
+    renderListing();
+  } catch (e) {
+    log("反汇编列表加载失败: " + e.message, "err");
+    state.disasmAll = null;
+    state.disasmDisplay = null;
+    renderListing();
+  } finally {
+    state.disasmLoading = false;
+    if (!state.disasmAll) renderListing();
+  }
+}
+
+/* Listing 已一次性加载全文件；目标不在索引中 = 外部导入/无指令，给出提示 */
+async function ensureInListing(addr) {
+  if (!state.disasmAll) return;  // 尚未加载（加载完成后会自动高亮）
+  if (state.disasmAddrIndex && state.disasmAddrIndex[addr] !== undefined) return;
+  if (state.selected !== addr) return;
+  const fn = findFn(addr);
+  toast((fn ? fn.name : addr) + " 为外部导入符号，无本地指令（见引用窗口）");
+}
+
+/* ---------- Decompiler ---------- */
+let decompSeq = 0;
+function renderDecompiler() {
+  const body = $("decomp-body");
+  if (!body) return;
+  if (!state.detail || !state.detail.decompiled) {
+    body.innerHTML = '<div style="padding:10px;color:var(--dim)">选择函数查看伪代码（双击函数名跳转，右键标识符可重命名）</div>';
+    return;
+  }
+  const t = $("decomp-title");
+  if (t) t.textContent = (state.detail.signature || state.detail.name) + " @ " + state.detail.address;
+  state.selToken = null;
+  body.innerHTML = "";
+  // 缩进/换行以 Ghidra 的 getC() 原文为准。token 化渲染在长行、多行注释、
+  // 部分 token 缺失 line 信息时会把行拼错；暂不使用，直接渲染原文最稳。
+  renderDecompilerPlain(body, state.detail.decompiled);
+}
+
+function decompTokenClass(tok) {
+  if (tok.syntax !== undefined) {
+    switch (tok.syntax) {
+      case 0: return "tok-key";
+      case 1: return "tok-cm";
+      case 2: return "tok-ty";
+      case 3: return "tok-fn";
+      case 4: return "tok-var";
+      case 5: return "tok-const";
+      case 6: return "tok-param";
+      case 7: return "tok-global";
+      case 9: return "tok-err";
+      case 10: return "tok-fn";
+      default: return "tok-syn";
+    }
+  }
+  const cls = tok.cls || "";
+  if (/Comment/.test(cls)) return "tok-cm";
+  if (/Type/.test(cls)) return "tok-ty";
+  if (/Func(Name)?/.test(cls)) return "tok-fn";
+  if (/Variable|Field|Label/.test(cls)) return "tok-var";
+  if (/Op/.test(cls)) return "tok-syn";
+  return "tok-syn";
+}
+function isClickableToken(tok) {
+  const cls = tok.cls || "";
+  if (tok.syntax === 3 || tok.syntax === 4 || tok.syntax === 6 || tok.syntax === 7) return true;
+  return /Func(Name)?|Variable|Field|Label|Type/.test(cls);
+}
+function decompTokenName(tok) {
+  return (tok.text || "").replace(/[\s,;(){}[\]]/g, "").trim();
+}
+function highlightDecompName(name) {
+  if (!name) return;
+  document.querySelectorAll("#decomp-body .tok[data-name]").forEach(sp => {
+    sp.classList.toggle("hl", sp.dataset.name === name);
+  });
+}
+function clearDecompHighlight() {
+  document.querySelectorAll("#decomp-body .tok.hl").forEach(sp => sp.classList.remove("hl"));
+}
+function renderDecompilerTokens(body, tokens, code) {
+  // 按 ClangLine 行号分组；后端 token 提取失败时不会走到这里
+  const byLine = new Map();
+  let minLine = 0, maxLine = 0, seenFirst = false;
+  tokens.forEach(tok => {
+    const line = Number.isInteger(tok.line) ? tok.line : maxLine;
+    if (!seenFirst || line < minLine) minLine = line;
+    if (line > maxLine) maxLine = line;
+    seenFirst = true;
+    if (!byLine.has(line)) byLine.set(line, []);
+    byLine.get(line).push(tok);
+  });
+  // 以原始 getC() 文本为权威缩进来源。不是按序号硬对齐，而是把每个
+  // token 行拼回一行文本，与原始 C 的非空行做“归一化文本匹配”，
+  // 再取匹配行的前导空白。这样空行、注释行、token 行号偏移都不会错位。
+  const plainLines = (code || "").split("\n").map(l => {
+    const m = /^[ \t]*/.exec(l) || [""];
+    const indent = m[0];
+    const body = l.slice(indent.length).trim();
+    return { indent, body, norm: body.replace(/\s+/g, " ") };
+  }).filter(o => o.norm.length > 0);
+  let plainCursor = 0;
+  let firstContentLine = true;
+  for (let li = minLine; li <= maxLine; li++) {
+    const toks = byLine.get(li) || [];
+    if (!toks.length) continue;
+    const tokenLineText = toks.map(t => t.text || "").join("");
+    const tokenNorm = tokenLineText.trim().replace(/\s+/g, " ");
+    let matchIdx = -1;
+    if (tokenNorm) {
+      for (let j = plainCursor; j < plainLines.length; j++) {
+        if (plainLines[j].norm === tokenNorm) { matchIdx = j; break; }
+      }
+      if (matchIdx < 0) {
+        for (let j = 0; j < plainCursor; j++) {
+          if (plainLines[j].norm === tokenNorm) { matchIdx = j; break; }
+        }
+      }
+    }
+    let indentText = matchIdx >= 0 ? plainLines[matchIdx].indent : "";
+    if (matchIdx >= 0) plainCursor = matchIdx + 1;
+    const lineEl = document.createElement("div");
+    lineEl.className = "decomp-line";
+    if (firstContentLine) { lineEl.classList.add("func-sig"); firstContentLine = false; }
+    const firstTok = toks[0];
+    const tokenAlreadyIndented = firstTok && /^\s/.test(firstTok.text || "");
+    if (!indentText) {
+      const indentTok = toks.find(t => t.indentText !== undefined || t.indent !== undefined);
+      if (indentTok) indentText = indentTok.indentText || " ".repeat((indentTok.indent || 0) * 4);
+    }
+    if (indentText && !tokenAlreadyIndented) {
+      lineEl.appendChild(document.createTextNode(indentText));
+    }
+    toks.forEach(tok => {
+      const sp = document.createElement("span");
+      sp.className = "tok " + decompTokenClass(tok);
+      sp.textContent = tok.text || "";
+      const name = decompTokenName(tok);
+      if (name) sp.dataset.name = name;
+      if (isClickableToken(tok)) {
+        sp.classList.add("clickable");
+        sp.addEventListener("click", () => {
+          state.selToken = tok;
+          document.querySelectorAll("#decomp-body .decomp-line.sel").forEach(x => x.classList.remove("sel"));
+          lineEl.classList.add("sel");
+        });
+        sp.addEventListener("dblclick", () => {
+          const fn = state.functions.find(f => f.name === name);
+          if (fn) navigate(fn.address);
+        });
+        sp.addEventListener("mouseenter", () => { if (sp.dataset.name) highlightDecompName(sp.dataset.name); });
+        sp.addEventListener("mouseleave", clearDecompHighlight);
+        sp.addEventListener("contextmenu", (e) => { e.preventDefault(); showDecompTokenMenu(e, tok); });
+      }
+      lineEl.appendChild(sp);
+    });
+    body.appendChild(lineEl);
+  }
+}
+function renderDecompilerPlain(body, code) {
+  const lines = code.split("\n");
+  lines.forEach((line, li) => {
+    const lineEl = document.createElement("div");
+    lineEl.className = "decomp-line";
+    const hl = highlightC(line);
+    lineEl.appendChild(hl);
+    if (li === 0) lineEl.classList.add("func-sig");
+    body.appendChild(lineEl);
+  });
+  // 标识符交互：双击函数名跳转；右键可重命名局部符号；中键高亮同名标识符
+  body.querySelectorAll(".py-var").forEach((span) => {
+    const name = span.textContent;
+    span.classList.add("tok", "tok-var");
+    span.dataset.name = name;
+    const tok = { text: name, cls: "ClangVariableToken" };
+    span.addEventListener("click", () => { state.selToken = tok; });
+    span.addEventListener("mouseenter", () => highlightDecompName(name));
+    span.addEventListener("mouseleave", clearDecompHighlight);
+    span.addEventListener("contextmenu", (e) => { e.preventDefault(); showDecompTokenMenu(e, tok); });
+    const fn = state.functions.find(f => f.name === name);
+    if (fn) {
+      span.classList.remove("tok-var");
+      span.classList.add("tok-fn");
+      span.title = "双击跳转到 " + name + " @" + fn.address;
+      span.ondblclick = () => navigate(fn.address);
+    } else {
+      span.title = "右键重命名 " + name;
+    }
+  });
+}
+async function renameDecompToken(tok) {
+  if (!state.detail) { toast("当前没有反编译结果", true); return; }
+  const oldName = decompTokenName(tok);
+  if (!oldName) { toast("该 token 无法重命名", true); return; }
+  const fnAddr = state.detail.address;
+  promptDialog("重命名反编译标识符", "把 " + oldName + " 重命名为（函数地址 " + fnAddr + "）", oldName, async (newName) => {
+    if (!newName || newName === oldName) return;
+    try {
+      await api("/decompile/rename", { method: "POST", body: { addr: fnAddr, oldName, newName } });
+      toast("已重命名: " + oldName + " → " + newName);
+      updateUndoState();
+      const d = await api("/function?addr=" + fnAddr + "&decompile=1");
+      state.detail = d;
+      renderDecompiler();
+      await refreshFunctions();
+    } catch (e) { toast("重命名失败: " + e.message, true); }
+  });
+}
+function showDecompTokenMenu(e, tok) {
+  const name = decompTokenName(tok) || "(empty token)";
+  const m = $("ctx-menu");
+  m.innerHTML = "";
+  const add = (label, fn) => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.onclick = () => { m.style.display = "none"; fn(); };
+    m.appendChild(b);
+  };
+  const fn = state.functions.find(f => f.name === name);
+  if (fn) {
+    add("跳转到 " + name, () => navigate(fn.address));
+    add("重命名函数…", () => renameFunction(fn));
+  } else {
+    add("重命名变量 / 参数…", () => renameDecompToken(tok));
+  }
+  add("复制标识符", () => { copyText(tok.text || ""); toast("已复制标识符"); });
+  m.style.display = "block";
+  const r = m.getBoundingClientRect();
+  m.style.left = Math.min(e.clientX, window.innerWidth - r.width - 8) + "px";
+  m.style.top = Math.min(e.clientY, window.innerHeight - r.height - 8) + "px";
+}
+const C_KEYWORDS = new Set(["if", "else", "while", "for", "do", "return", "switch", "case", "break", "continue", "goto", "struct", "union", "typedef", "sizeof", "void", "const", "static", "unsigned", "signed", "int", "char", "short", "long", "float", "double", "bool", "true", "false", "NULL", "undefined", "byte", "ubyte", "uint", "ushort", "ulong", "longlong", "ulonglong", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "undefined1", "undefined2", "undefined4", "undefined8"]);
+function highlightC(line) {
+  const frag = document.createDocumentFragment();
+  // token: 注释 / 字符串 / 其他
+  const re = /(\/\*[\s\S]*?\*\/|\/\/[^\n]*)|("(?:[^"\\]|\\.)*")|(\b[A-Za-z_]\w*\b)|(\b0[xX][0-9a-fA-F]+\b|\b\d+(?:\.\d+)?\b)/g;
+  let last = 0, m;
+  const addText = (s, cls) => {
+    if (!s) return;
+    if (cls) { const sp = document.createElement("span"); sp.className = cls; sp.textContent = s; frag.appendChild(sp); }
+    else frag.appendChild(document.createTextNode(s));
+  };
+  while ((m = re.exec(line)) !== null) {
+    addText(line.slice(last, m.index), null);
+    if (m[1]) addText(m[1], "py-cm");
+    else if (m[2]) addText(m[2], "py-st");
+    else if (m[3]) {
+      const w = m[3];
+      if (C_KEYWORDS.has(w)) addText(w, "py-kw");
+      else addText(w, "py-var"); // 可点击重命名
+    }
+    else addText(m[4], "py-num");
+    last = re.lastIndex;
+  }
+  addText(line.slice(last), null);
+  return frag;
+}
+
+/* ---------- References（交叉引用窗口，Ghidra 风格） ---------- */
+function renderXrefs() {
+  const body = $("xrefs-body");
+  if (!body) return;
+  body.innerHTML = "";
+  const t = $("xrefs-title");
+  if (t) t.textContent = state.selected ? "@ " + state.selected : "";
+  if (!state.xrefs) { body.innerHTML = '<div style="color:var(--dim)">选择地址查看交叉引用</div>'; return; }
+  const x = state.xrefs;
+  const mk = (label, items, key) => {
+    if (!items || !items.length) return;
+    const h = document.createElement("div");
+    h.style.cssText = "font-weight:700;margin:8px 0 3px;color:var(--dim);font-size:11px";
+    h.textContent = label + " (" + items.length + ")";
+    body.appendChild(h);
+    items.forEach(it => {
+      const r = document.createElement("div");
+      r.className = "row";
+      r.style.cssText = "padding:1px 4px;cursor:pointer";
+      const addr = it[key];
+      r.innerHTML = "<span style='color:var(--accent-fg)'>" + esc(addr) + "</span>  <span style='color:var(--dim)'>" + esc(it.type || "") + "</span>";
+      r.onclick = () => navigate(addr);
+      body.appendChild(r);
+    });
+  };
+  mk("引用到该地址", x.to, "from");
+  mk("从该地址引用", x.from, "to");
+  if ((!x.to || !x.to.length) && (!x.from || !x.from.length)) {
+    body.innerHTML = '<div style="color:var(--dim)">无交叉引用</div>';
+  }
+}
+
+/* ---------- Function Graph (CFG) / Call Graph ----------
+   布局思路对齐 Ghidra Function Graph：
+   - 忽略回边先求每个块的最长路径 rank（纵向层级）；
+   - 前向边中，地址增量最小的边视为 fallthrough，目标块与源块同列（垂直主线）；
+   - 其他分支目标向右新增一列；
+   - 回边用绕行曲线画回循环头。 */
+let graphSeq = 0;
+function graphAddrOf(byId, id) {
+  const n = byId.get(id);
+  const raw = n ? (n.start !== undefined ? n.start : (n.address !== undefined ? n.address : null)) : null;
+  if (raw === null || raw === undefined) return 0;
+  try { return parseInt(String(raw).replace(/^0x/i, ""), 16) || 0; }
+  catch (e) { return 0; }
+}
+function graphEdgeClass(e) {
+  const t = (e.type || "").toLowerCase();
+  if (t.includes("conditional")) return "branch";
+  if (t.includes("fall")) return "fall";
+  if (t.includes("unconditional")) return "jump";
+  if (t.includes("call")) return "call";
+  if (t.includes("terminator") || t.includes("return")) return "term";
+  return "";
+}
+function graphEdgeLabel(e, back) {
+  const t = (e.type || "").toLowerCase();
+  if (back) return "循环";
+  if (t.includes("conditional")) return "分支";
+  if (t.includes("fall")) return "顺序";
+  if (t.includes("unconditional")) return "跳";
+  if (t.includes("call")) return "调";
+  if (t.includes("terminator") || t.includes("return")) return "返";
+  return "";
+}
+function graphEdgeColor(cls, back) {
+  if (back) return "var(--red)";
+  if (cls === "branch") return "var(--ins-branch)";
+  if (cls === "fall") return "var(--green)";
+  if (cls === "call") return "var(--ins-call)";
+  if (cls === "jump") return "var(--blue)";
+  return "var(--border)";
+}
+function graphNodeLines(nodeLines, id) {
+  if (!nodeLines || !nodeLines[id]) return [];
+  return nodeLines[id].slice(0, 4);
+}
+function layoutGraph(nodes, edges, entry, nodeLines, nodeWOverride) {
+  const byId = new Map(nodes.map(n => [n.id, n]));
+  const addr = id => graphAddrOf(byId, id);
+  const backSet = new Set(edges.filter(e => addr(e.to) <= addr(e.from)));
+  const fwdBySrc = new Map();
+  edges.forEach(e => {
+    if (backSet.has(e)) return;
+    if (!fwdBySrc.has(e.from)) fwdBySrc.set(e.from, []);
+    fwdBySrc.get(e.from).push(e);
+  });
+  // rank：从入口沿前向边做一次 BFS 求层级。
+  // 不追求最长路径精确值，重点是线性时间；大调用图不会再因为 O(V*E) 卡死。
+  const rank = new Map(nodes.map(n => [n.id, 0]));
+  {
+    const rankSeen = new Set([entry]);
+    const rankQueue = [entry];
+    let qi = 0;
+    while (qi < rankQueue.length) {
+      const u = rankQueue[qi++];
+      const want = (rank.get(u) || 0) + 1;
+      for (const e of (fwdBySrc.get(u) || [])) {
+        if ((rank.get(e.to) || 0) < want) rank.set(e.to, want);
+        if (!rankSeen.has(e.to)) {
+          rankSeen.add(e.to);
+          rankQueue.push(e.to);
+        }
+      }
+    }
+  }
+  // 列分配：BFS，fallthrough 同列，其余分支向右开新列
+  const col = new Map();
+  const pos = new Map();
+  const columnNextY = new Map();
+  const assign = (id, c, y) => {
+    pos.set(id, { col: c, y });
+    columnNextY.set(c, y + 1);
+  };
+  col.set(entry, 0);
+  assign(entry, 0, rank.get(entry) || 0);
+  let nextNewCol = 1;
+  const seen = new Set([entry]);
+  const queue = [entry];
+  let head = 0;
+  while (head < queue.length) {
+    const u = queue[head++];
+    const es = (fwdBySrc.get(u) || []).slice().sort((a, b) => (addr(a.to) - addr(a.from)) - (addr(b.to) - addr(b.from)));
+    es.forEach((e, idx) => {
+      if (!seen.has(e.to)) { seen.add(e.to); queue.push(e.to); }
+      if (!col.has(e.to)) {
+        const c = idx === 0 ? col.get(u) : nextNewCol++;
+        col.set(e.to, c);
+        const desired = rank.get(e.to) || 0;
+        const y = Math.max(desired, columnNextY.get(c) || 0);
+        assign(e.to, c, y);
+      }
+    });
+  }
+  nodes.forEach(n => {
+    if (!col.has(n.id)) {
+      col.set(n.id, nextNewCol++);
+      assign(n.id, col.get(n.id), rank.get(n.id) || 0);
+    }
+  });
+  // 压缩空列，坐标化
+  const used = [...new Set([...col.values()])].sort((a, b) => a - b);
+  const colX = new Map(used.map((c, i) => [c, i]));
+  const lineH = 13, padY = 18, gapX = 64;
+  const nodeW = nodeWOverride || (nodeLines ? 240 : 150);
+  const heights = new Map();
+  nodes.forEach(n => {
+    const count = graphNodeLines(nodeLines, n.id).length;
+    heights.set(n.id, 18 + (count || 1) * lineH + padY);
+  });
+  let maxY = 0;
+  const RANK_GAP = 104;  // 块之间的纵向间隔：rank 每增加 1，向下 104px
+  for (const [id, p] of pos) {
+    p.x = 40 + (colX.get(p.col) || 0) * (nodeW + gapX);
+    p.y = 40 + p.y * RANK_GAP;
+    maxY = Math.max(maxY, p.y + (heights.get(id) || 40));
+  }
+  const maxCol = Math.max(0, used.length - 1);
+  return {
+    pos,
+    heights,
+    nodeW,
+    w: 40 + maxCol * (nodeW + gapX) + nodeW + 60,
+    h: maxY + 60,
+    backSet,
+  };
+}
+
+function renderGraphSvg(container, nodes, edges, entry, nodeLabel, nodeLines, autoFit) {
+  container.innerHTML = "";
+  // Call Graph 节点宽度按函数名动态计算，避免长函数名冲出块边界；
+  // CFG（有 nodeLines）仍使用固定的 240px 指令块宽度。
+  let nodeW = nodeLines ? 240 : 150;
+  if (!nodeLines) {
+    let maxNameLen = 1;
+    nodes.forEach(n => {
+      const len = String(nodeLabel(n) || "").length;
+      if (len > maxNameLen) maxNameLen = len;
+    });
+    nodeW = Math.min(480, Math.max(180, Math.ceil(maxNameLen * 7.2) + 28));
+  }
+  const L = layoutGraph(nodes, edges, entry, nodeLines, nodeW);
+  const svgNS = "http://www.w3.org/2000/svg";
+  const markerId = "graph-arrow-" + (++graphSeq);
+
+  // 工具条：缩放 / 适配 / 图例
+  const bar = document.createElement("div");
+  bar.className = "graph-toolbar";
+  const mkBtn = (label, title, fn) => {
+    const b = document.createElement("button");
+    b.textContent = label; b.title = title;
+    b.onclick = fn;
+    bar.appendChild(b);
+  };
+  const legend = document.createElement("span");
+  legend.className = "graph-legend";
+  legend.innerHTML =
+    '<span><i style="background:var(--green)"></i> 顺序</span>' +
+    '<span><i style="background:var(--ins-branch)"></i> 分支</span>' +
+    '<span><i style="background:var(--blue)"></i> 跳转</span>' +
+    '<span><i style="background:var(--ins-call)"></i> 调用</span>' +
+    '<span><i style="background:var(--red)"></i> 循环</span>';
+  const sp = document.createElement("span");
+  sp.className = "sp"; sp.textContent = "滚轮缩放 · 拖动图形平移 · 点击块跳转";
+  bar.appendChild(sp); bar.appendChild(legend);
+  mkBtn("−", "缩小", null);
+  mkBtn("1:1", "实际大小", null);
+  mkBtn("+", "放大", null);
+  mkBtn("适配", "适配窗口", null);
+  container.appendChild(bar);
+
+  const viewport = document.createElement("div");
+  viewport.className = "graph-viewport";
+  const canvas = document.createElement("div");
+  canvas.className = "graph-canvas";
+  viewport.appendChild(canvas);
+  container.appendChild(viewport);
+
+  const svg = document.createElementNS(svgNS, "svg");
+  svg.setAttribute("viewBox", "0 0 " + L.w + " " + L.h);
+  svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+  canvas.appendChild(svg);
+
+  let scale = 1;
+  let svgDisplayH = L.h;
+  let topPad = 0;
+  const applyScale = (s, anchor) => {
+    scale = Math.min(3, Math.max(0.25, s));
+    const viewH = Math.max(200, viewport.clientHeight || 600);
+    svgDisplayH = Math.max(L.h * scale, viewH);
+    topPad = (svgDisplayH - L.h * scale) / 2;
+    svg.setAttribute("width", String(L.w * scale));
+    svg.setAttribute("height", String(svgDisplayH));
+    canvas.style.width = (L.w * scale) + "px";
+    canvas.style.height = svgDisplayH + "px";
+    if (anchor) {
+      viewport.scrollLeft = Math.max(0, anchor.fx * L.w * scale - anchor.mx);
+      viewport.scrollTop = Math.max(0, anchor.fy * L.h * scale + topPad - anchor.my);
+    }
+  };
+  applyScale(1);
+  const fitGraph = () => {
+    const fit = Math.max(0.25, Math.min(1,
+      (viewport.clientWidth - 24) / L.w,
+      (viewport.clientHeight - 24) / L.h));
+    applyScale(fit);
+    viewport.scrollLeft = 0;
+    viewport.scrollTop = 0;
+  };
+  if (autoFit) requestAnimationFrame(() => fitGraph());
+  bar.children[bar.children.length - 4].onclick = () => applyScale(scale / 1.25);
+  bar.children[bar.children.length - 3].onclick = () => applyScale(1);
+  bar.children[bar.children.length - 2].onclick = () => applyScale(scale * 1.25);
+  bar.children[bar.children.length - 1].onclick = fitGraph;
+
+  viewport.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const rect = viewport.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    const fx = (mx + viewport.scrollLeft) / (L.w * scale);
+    const fy = (my + viewport.scrollTop - topPad) / (L.h * scale);
+    applyScale(scale * (e.deltaY < 0 ? 1.15 : 0.87), { fx, fy, mx, my });
+  }, { passive: false });
+
+  // 背景/节点都可拖动平移；点击块（未拖动）仍然跳转
+  let suppressNodeClick = false;
+  viewport.addEventListener("mousedown", (e) => {
+    suppressNodeClick = false;
+    const startX = e.clientX, startY = e.clientY;
+    const sx = e.clientX + viewport.scrollLeft;
+    const sy = e.clientY + viewport.scrollTop;
+    const move = (ev) => {
+      if (Math.abs(ev.clientX - startX) > 3 || Math.abs(ev.clientY - startY) > 3) {
+        suppressNodeClick = true;
+      }
+      viewport.scrollLeft = sx - ev.clientX;
+      viewport.scrollTop = sy - ev.clientY;
+    };
+    const up = () => {
+      document.removeEventListener("mousemove", move);
+      document.removeEventListener("mouseup", up);
+      setTimeout(() => { suppressNodeClick = false; }, 0);
+    };
+    document.addEventListener("mousemove", move);
+    document.addEventListener("mouseup", up);
+    e.preventDefault();
+  });
+
+  const defs = document.createElementNS(svgNS, "defs");
+  const marker = document.createElementNS(svgNS, "marker");
+  marker.setAttribute("id", markerId); marker.setAttribute("viewBox", "0 0 10 10");
+  marker.setAttribute("refX", "9"); marker.setAttribute("refY", "5");
+  marker.setAttribute("markerWidth", "7"); marker.setAttribute("markerHeight", "7");
+  marker.setAttribute("orient", "auto");
+  const mp = document.createElementNS(svgNS, "path");
+  mp.setAttribute("d", "M0,0L10,5L0,10z");
+  mp.style.fill = "var(--border)";
+  marker.appendChild(mp); defs.appendChild(marker);
+  svg.appendChild(defs);
+
+  const edgePathD = (e) => {
+    const p1 = L.pos.get(e.from), p2 = L.pos.get(e.to);
+    if (!p1 || !p2) return null;
+    const w = L.nodeW;
+    const h1 = L.heights.get(e.from) || 40, h2 = L.heights.get(e.to) || 40;
+    const sameCol = p1.col === p2.col;
+    const back = L.backSet.has(e);
+    if (sameCol) {
+      const cx = p1.x + w / 2;
+      if (!back) {
+        return {
+          d: "M" + cx + "," + (p1.y + h1) + " L" + cx + "," + p2.y,
+          mx: cx + 8, my: (p1.y + h1 + p2.y) / 2,
+        };
+      }
+      const bow = Math.max(70, w / 2 + 24);
+      return {
+        d: "M" + cx + "," + (p1.y + h1) +
+           " C" + (cx - bow) + "," + (p1.y + h1 * 0.5) +
+           " " + (cx - bow) + "," + (p2.y + h2 * 0.5) +
+           " " + cx + "," + p2.y,
+        mx: cx - bow - 14, my: (p1.y + p2.y) / 2,
+      };
+    }
+    const sx = p1.x + w, sy = p1.y + h1 / 2;
+    const tx = p2.x, ty = p2.y + h2 / 2;
+    const bend = back
+      ? Math.max(80, Math.abs(tx - sx))
+      : Math.max(40, Math.abs(tx - sx) * 0.55);
+    const dir = tx >= sx ? 1 : -1;
+    return {
+      d: "M" + sx + "," + sy +
+         " C" + (sx + bend * dir) + "," + sy +
+         " " + (tx - bend * dir) + "," + ty +
+         " " + tx + "," + ty,
+      mx: (sx + tx) / 2, my: (sy + ty) / 2,
+    };
+  };
+
+  edges.forEach(e => {
+    const pd = edgePathD(e);
+    if (!pd) return;
+    const back = L.backSet.has(e);
+    const cls = graphEdgeClass(e);
+    const path = document.createElementNS(svgNS, "path");
+    path.setAttribute("d", pd.d);
+    path.setAttribute("stroke-width", back ? "1.3" : "1.6");
+    path.setAttribute("fill", "none");
+    path.style.stroke = graphEdgeColor(cls, back);
+    path.setAttribute("marker-end", "url(#" + markerId + ")");
+    svg.appendChild(path);
+    const label = graphEdgeLabel(e, back);
+    if (label) {
+      const g = document.createElementNS(svgNS, "g");
+      g.setAttribute("class", "edge-label");
+      const rect = document.createElementNS(svgNS, "rect");
+      const wpx = label.length * 6 + 8;
+      rect.setAttribute("x", String(pd.mx - wpx / 2));
+      rect.setAttribute("y", String(pd.my - 8));
+      rect.setAttribute("width", String(wpx));
+      rect.setAttribute("height", "13");
+      rect.setAttribute("rx", "2");
+      const text = document.createElementNS(svgNS, "text");
+      text.setAttribute("x", String(pd.mx));
+      text.setAttribute("y", String(pd.my + 2));
+      text.setAttribute("text-anchor", "middle");
+      text.textContent = label;
+      g.appendChild(rect); g.appendChild(text);
+      svg.appendChild(g);
+    }
+  });
+
+  nodes.forEach(n => {
+    const p = L.pos.get(n.id);
+    if (!p) return;
+    const g = document.createElementNS(svgNS, "g");
+    g.setAttribute("class", "graph-node");
+    g.style.cursor = "pointer";
+    g.setAttribute("transform", "translate(" + p.x + "," + p.y + ")");
+    const height = L.heights.get(n.id) || 40;
+    const rect = document.createElementNS(svgNS, "rect");
+    rect.setAttribute("width", String(L.nodeW));
+    rect.setAttribute("height", String(height));
+    rect.setAttribute("rx", "4");
+    rect.style.fill = n.id === entry ? "var(--hl)" : "var(--panel2)";
+    rect.style.stroke = n.id === entry ? "var(--hl-border)" : "var(--border)";
+    g.appendChild(rect);
+    const lines = graphNodeLines(nodeLines, n.id);
+    const text = document.createElementNS(svgNS, "text");
+    text.setAttribute("x", "8");
+    text.setAttribute("y", "15");
+    text.setAttribute("font-size", "11");
+    text.setAttribute("font-family", "Consolas, monospace");
+    text.setAttribute("fill", "var(--fg)");
+    const rawLabel = String(nodeLabel(n) || "");
+    const maxLabelChars = Math.max(6, Math.floor((L.nodeW - 28) / 7.2));
+    const displayLabel = rawLabel.length > maxLabelChars
+      ? rawLabel.slice(0, maxLabelChars - 1) + "…"
+      : rawLabel;
+    const title = document.createElementNS(svgNS, "tspan");
+    title.textContent = displayLabel;
+    title.setAttribute("font-weight", "700");
+    text.appendChild(title);
+    lines.forEach((ins, i) => {
+      const tsp = document.createElementNS(svgNS, "tspan");
+      tsp.setAttribute("x", "8");
+      tsp.setAttribute("dy", "13");
+      const isBranch = /^(b|br|cb|tb|j|call|ret|bl)/i.test(ins.mnemonic || "");
+      // 块头已显示地址范围，行内只保留指令文本，避免 240px 节点被操作数截断
+      tsp.textContent = ins.mnemonic + (ins.operands ? "  " + ins.operands : "");
+      if (i === lines.length - 1 && isBranch) {
+        tsp.setAttribute("font-weight", "700");
+        tsp.setAttribute("fill", graphEdgeColor("branch", false));
+      }
+      text.appendChild(tsp);
+    });
+    const tooltip = document.createElementNS(svgNS, "title");
+    tooltip.textContent = rawLabel + "\n" + (nodeLines && nodeLines[n.id] ? nodeLines[n.id].map(x => x.address + " " + x.mnemonic + " " + (x.operands || "")).join("\n") : "");
+    g.appendChild(tooltip);
+    g.appendChild(text);
+    const addr = n.start || n.address;
+    // CFG 块点击只联动 Listing，不重绘 CFG，避免缩放被重置；
+    // Call Graph 节点仍按普通导航更新 Function Graph。
+    const isCfgNode = n.start !== undefined;
+    g.onclick = () => {
+      if (suppressNodeClick) return;
+      navigate(addr, isCfgNode ? { keepCfg: true } : {});
+    };
+    svg.appendChild(g);
+  });
+}
+function renderCfg() {
+  const body = $("cfg-body");
+  if (!body) return;
+  body.innerHTML = "";
+  if (!state.cfg || !state.cfg.nodes) { body.innerHTML = '<div style="padding:10px;color:var(--dim)">选择函数查看控制流图</div>'; return; }
+  const lines = {};
+  state.cfg.nodes.forEach(n => { lines[n.id] = n.instructions || []; });
+  renderGraphSvg(body, state.cfg.nodes, state.cfg.edges, state.cfg.entry, n => n.start + "–" + n.end, lines, true);
+}
+async function loadCallgraph() {
+  requireProgram();
+  if (state.cgLoading) return;
+  state.cgLoading = true;
+  busy(true);
+  log("调用图加载中…", "dim");
+  if (winActive("callgraph")) renderCallgraph();
+  try {
+    const d = await api("/callgraph?limit=200&edgeLimit=1000", { timeout: 60000 });
+    state.callgraph = d;
+    log("调用图数据已返回: " + (d.nodes || []).length + " 节点 / " + (d.edges || []).length + " 边", "dim");
+    if (d.truncated) {
+      log("调用图较大，当前显示前 " + d.includedFunctions + "/" + d.totalFunctions + " 个函数", "dim");
+      toast("调用图较大，已截断显示 " + d.includedFunctions + "/" + d.totalFunctions + " 个函数");
+    }
+    if (winActive("callgraph")) {
+      renderCallgraph();
+      log("调用图渲染完成", "dim");
+    }
+  } catch (e) {
+    state.callgraph = null;
+    log("调用图加载失败: " + (e && e.message ? e.message : e), "err");
+    toast("调用图加载失败: " + (e && e.message ? e.message : e));
+    if (winActive("callgraph")) renderCallgraph();
+  } finally {
+    state.cgLoading = false;
+    busy(false);
+  }
+}
+function renderCallgraph() {
+  const body = $("cg-body");
+  if (!body) return;
+  body.innerHTML = "";
+  if (!state.callgraph || !state.callgraph.nodes || !state.callgraph.nodes.length) {
+    if (state.cgLoading) {
+      body.innerHTML = '<div style="padding:10px;color:var(--dim)">加载中…</div>';
+    } else {
+      body.innerHTML = '<div style="padding:16px;color:var(--dim);text-align:center">' +
+        '<div style="margin-bottom:10px">尚未加载调用图</div>' +
+        '<button id="cg-load-btn">加载调用图</button></div>';
+      const b = $("cg-load-btn");
+      if (b) b.onclick = loadCallgraph;
+    }
+    return;
+  }
+  const entry = state.callgraph.nodes.find(n => n.name === "_start") || state.callgraph.nodes[0];
+  renderGraphSvg(body, state.callgraph.nodes, state.callgraph.edges, entry ? entry.id : 0, n => n.name, null);
+}
+
+/* ---------- Hex ---------- */
+async function loadHex(addr) {
+  if (!addr) addr = state.selected || (state.prog && state.prog.minAddress);
+  if (!addr) return;
+  try { state.hex = await api("/hex?addr=" + addr + "&length=512"); }
+  catch (e) { state.hex = null; toast("十六进制数据加载失败: " + e.message, true); }
+  renderHex();
+}
+function renderHex() {
+  const table = $("hex-table");
+  if (!table) return;
+  const h = state.hex;
+  table.innerHTML = "";
+  if (!h || !h.rows) return;
+  const thead = document.createElement("thead");
+  const htr = document.createElement("tr");
+  ["地址", "十六进制", "ASCII"].forEach(t => { const th = document.createElement("th"); th.textContent = t; htr.appendChild(th); });
+  thead.appendChild(htr); table.appendChild(thead);
+  const tbody = document.createElement("tbody");
+  h.rows.forEach(r => {
+    const tr = document.createElement("tr");
+    tr.className = "row";
+    const td1 = document.createElement("td"); td1.className = "ins-addr"; td1.textContent = r.address;
+    const td2 = document.createElement("td"); td2.textContent = r.hex;
+    const td3 = document.createElement("td"); td3.textContent = r.ascii; td3.style.color = "var(--dim)";
+    tr.appendChild(td1); tr.appendChild(td2); tr.appendChild(td3);
+    tr.addEventListener("click", () => navigate(r.address));
+    // 双击十六进制单元格进入编辑模式（整行 16 字节）
+    td2.addEventListener("dblclick", (ev) => {
+      ev.stopPropagation();
+      const inp = document.createElement("input");
+      inp.value = r.hex;
+      inp.spellcheck = false;
+      inp.style.cssText = "width:100%;font-family:monospace;font-size:12px;box-sizing:border-box";
+      td2.textContent = "";
+      td2.appendChild(inp);
+      inp.focus(); inp.select();
+      const commit = async (save) => {
+        if (!save) { td2.textContent = r.hex; return; }
+        const v = inp.value.trim();
+        if (!v || v === r.hex) { td2.textContent = r.hex; return; }
+        try {
+          await api("/memory/patch", { method: "POST", body: { addr: r.address, bytes: v } });
+          toast("已修改 " + r.address);
+          loadHex(r.address);
+          if (state.hex && state.selected) refreshPatchedRow(r.address);
+        } catch (e) {
+          toast("修改失败: " + e.message, true);
+          td2.textContent = r.hex;
+        }
+      };
+      inp.onkeydown = (k) => { if (k.key === "Enter") commit(true); if (k.key === "Escape") commit(false); };
+      inp.onblur = () => commit(true);
+    });
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+  const rg = $("hex-range");
+  if (rg) rg.textContent = h.start + "（+" + h.length + " 字节）";
+}
+
+/* ---------- 底部窗口 ---------- */
+async function loadStrings(q) {
+  if (!state.prog) return;
+  try {
+    const d = await api("/strings?limit=2000" + (q ? "&query=" + encodeURIComponent(q) : ""));
+    state.strings = d.items || [];
+    renderStrings();
+  } catch (e) { log("字符串加载失败: " + e.message, "err"); }
+}
+function renderStrings() {
+  fillTable("str-tbody", state.strings, (s, tr) => {
+    const tdAddr = document.createElement("td");
+    tdAddr.className = "ins-addr";
+    tdAddr.textContent = s.address;
+    const tdVal = document.createElement("td");
+    tdVal.textContent = s.value;
+    tr.addEventListener("click", () => navigate(s.address));
+    return [tdAddr, tdVal];
+  }, "（无字符串）");
+}
+async function loadImports() {
+  if (!state.prog) return;
+  try {
+    const d = await api("/imports");
+    state.imports = d.items || [];
+    fillTable("imp-tbody", state.imports, (s, tr) => {
+      const tdName = document.createElement("td");
+      tdName.textContent = s.name;
+      const tdNs = document.createElement("td");
+      tdNs.style.color = "var(--dim)";
+      tdNs.textContent = s.path || "";
+      tr.addEventListener("click", () => { if (s.address) navigate(s.address); });
+      return [tdName, tdNs];
+    }, "（无导入）");
+  } catch (e) { log("导入表加载失败: " + e.message, "err"); }
+}
+async function loadSegments() {
+  if (!state.prog) return;
+  try {
+    const d = await api("/segments");
+    state.segments = d.items || [];
+    fillTable("seg-tbody", state.segments, (s, tr) => {
+      const cells = [];
+      const mk = (text, opts) => {
+        const td = document.createElement("td");
+        td.textContent = text;
+        if (opts && opts.dim) td.style.color = "var(--dim)";
+        if (opts && opts.name) td.style.fontWeight = "600";
+        return td;
+      };
+      cells.push(mk(s.name || "", { name: true }));
+      cells.push(mk(s.start || "", { dim: true }));
+      cells.push(mk(s.end || "", { dim: true }));
+      cells.push(mk(String(s.size || 0)));
+      cells.push(mk(s.read ? "R" : "-"));
+      cells.push(mk(s.write ? "W" : "-"));
+      cells.push(mk(s.execute ? "X" : "-"));
+      tr.addEventListener("click", () => { if (s.start) navigate(s.start); });
+      return cells;
+    }, "（无内存段）");
+  } catch (e) { log("内存映射加载失败: " + e.message, "err"); }
+}
+async function loadBookmarks() {
+  if (!state.prog) return;
+  try {
+    const d = await api("/bookmarks");
+    state.bookmarks = d.items || [];
+    renderBookmarks();
+  } catch (e) { log("书签加载失败: " + e.message, "err"); }
+}
+function renderBookmarks() {
+  fillTable("bm-tbody", state.bookmarks, (b, tr) => {
+    const del = document.createElement("button");
+    del.textContent = "✕";
+    del.title = "删除书签";
+    del.style.cssText = "padding:0 5px;font-size:10px";
+    del.onclick = async (e) => {
+      e.stopPropagation();
+      try { await api("/bookmarks", { method: "DELETE", body: { addr: b.address } }); loadBookmarks(); updateUndoState(); }
+      catch (err) { toast("删除书签失败: " + err.message, true); }
+    };
+    const tdAddr = document.createElement("td");
+    tdAddr.className = "ins-addr";
+    tdAddr.textContent = b.address;
+    const tdType = document.createElement("td");
+    tdType.textContent = b.type || "";
+    const tdCmt = document.createElement("td");
+    tdCmt.textContent = b.comment || "";
+    tdCmt.style.color = "var(--dim)";
+    const tdDel = document.createElement("td");
+    tdDel.appendChild(del);
+    tr.addEventListener("click", () => navigate(b.address));
+    return [tdAddr, tdType, tdCmt, tdDel];
+  }, "（无书签）");
+}
+async function addBookmark(addr) {
+  if (!addr) { toast("请先选择一个地址", true); return; }
+  promptDialog("添加书签", "地址 " + addr + " 的书签注释", "", async (cmt) => {
+    if (cmt === null) return;
+    try { await api("/bookmarks", { method: "POST", body: { addr, comment: cmt } }); loadBookmarks(); updateUndoState(); toast("书签已添加"); }
+    catch (e) { toast("书签失败: " + e.message, true); }
+  });
+}
+
+/* ---------- 动作实现 ---------- */
+/* 上传并打开一个文件（Import / 拖放共用） */
+async function openUploadedFile(f) {
+  if (!f) return;
+  busy(true);
+  try {
+    const buf = await f.arrayBuffer();
+    const up = await api("/upload", { method: "POST", rawBody: buf, fileName: encodeURIComponent(f.name) });
+    toast("上传完成，正在分析…");
+    await openProgram(up.path, true);
+  } catch (e) { toast("打开失败: " + e.message, true); }
+  finally { busy(false); }
+}
+actHandlers.import = () => {
+  const inp = document.createElement("input");
+  inp.type = "file";
+  inp.onchange = () => openUploadedFile(inp.files[0]);
+  inp.click();
+};
+actHandlers.save = () => toast("修改已实时持久化到 Ghidra 项目库（不写回原二进制）");
+actHandlers["close-prog"] = async () => {
+  try { await api("/close", { method: "POST" }); } catch (e) {}
+  // 后端会自动切到剩余程序；同步前端状态
+  try {
+    const progList = await api("/programs");
+    if (progList.active && (progList.items || []).some(i => i.path === progList.active)) {
+      await activateProgram(progList.active);
+      return;
+    }
+  } catch (e) { /* 忽略列表失败 */ }
+  resetProgramState();
+  state.prog = null;
+  state.segments = []; state.bookmarks = []; state.strings = []; state.imports = [];
+  populatePrograms();
+  renderListing(); renderNavband(); renderTree(); renderDocks();
+  updateStatusBar();
+  log("程序已关闭", "dim");
+};
+actHandlers.exit = () => { if (confirm("关闭页面？")) window.close(); };
+actHandlers.goto = () => {
+  promptDialog("转到地址", "输入地址（十六进制，可带 0x）", state.selected || "", (v) => {
+    const a = normAddr(v); if (a) navigate(a);
+  });
+};
+actHandlers.back = goBack;
+actHandlers.forward = goForward;
+actHandlers.start = () => { if (state.prog) navigate(state.prog.minAddress); };
+actHandlers.copy = () => {
+  const sel = window.getSelection() + "";
+  if (sel) copyText(sel); else if (state.selected) copyText(state.selected);
+};
+actHandlers["copy-addr"] = () => { if (state.selected) { copyText(state.selected); toast("已复制 " + state.selected); } };
+actHandlers["add-label"] = () => {
+  if (!state.selected) return;
+  promptDialog("添加标签", "地址 " + state.selected + " 的新标签", "", async (name) => {
+    if (!name) return;
+    try { await api("/symbol/rename", { method: "POST", body: { addr: state.selected, name } }); updateUndoState(); toast("标签已添加: " + name); }
+    catch (e) { toast("失败: " + e.message, true); }
+  });
+};
+actHandlers["rename-fn"] = () => {
+  const f = state.detail || (state.selected && state.disasmFnMap && state.functions.find(x => x.address === state.selected));
+  if (!f) { toast("当前地址没有函数", true); return; }
+  renameFunction(f);
+};
+actHandlers["fn-signature"] = () => {
+  const f = state.detail;
+  if (!f) { toast("当前地址没有函数", true); return; }
+  const cur = f.signature || (f.name + "()");
+  promptDialog("编辑函数签名", "签名格式：返回类型 函数名(参数列表)", cur, async (sig) => {
+    if (!sig) return;
+    try {
+      const d = await api("/function/signature", { method: "POST", body: { addr: f.address, signature: sig } });
+      updateUndoState();
+      toast("签名已更新: " + d.signature);
+      await refreshFunctions();
+      if (state.selected) navigate(state.selected);
+    } catch (e) { toast("签名失败: " + e.message, true); }
+  }, true);
+};
+actHandlers.comment = () => {
+  if (!state.selected) return;
+  promptDialog("添加注释", "行尾注释 @" + state.selected, "", async (text) => {
+    if (text === null || text === "") return;
+    try { await api("/comment", { method: "POST", body: { addr: state.selected, text, type: "EOL" } }); updateUndoState(); toast("注释已添加"); }
+    catch (e) { toast("失败: " + e.message, true); }
+  }, true);
+};
+async function setTypeAt(addr, typeName) {
+  if (!addr || !typeName) return;
+  try { await api("/type", { method: "POST", body: { addr, type: typeName } }); toast("数据类型已设置: " + typeName + " @" + addr); }
+  catch (e) { toast("设置类型失败: " + e.message, true); }
+}
+actHandlers["set-type"] = () => {
+  if (!state.selected) return;
+  promptDialog("设置数据类型", "数据类型名 @" + state.selected, "undefined4", async (t) => { if (t) setTypeAt(state.selected, t); });
+};
+actHandlers.undefine = async () => {
+  if (!state.selected) return;
+  try { await api("/undefine", { method: "POST", body: { addr: state.selected } }); toast("已清除代码单元 @" + state.selected); }
+  catch (e) { toast("失败: " + e.message, true); }
+};
+/* 修改字节：内存被改后局部刷新 Listing 中该行与已打开的 Hex 窗口 */
+function refreshPatchedRow(addr) {
+  const all = state.disasmAll;
+  if (all && state.disasmAddrIndex && state.disasmAddrIndex[addr] !== undefined) {
+    const idx = state.disasmAddrIndex[addr];
+    api("/disasm?addr=" + addr + "&length=64").then(d => {
+      const fresh = (d.items || []).find(x => x.address === addr);
+      if (fresh) { all[idx] = fresh; renderListingRows(); }
+    }).catch(() => {});
+  }
+}
+actHandlers["patch-bytes"] = async () => {
+  requireProgram();
+  const addr = state.selected;
+  if (!addr) return;
+  const cur = (state.disasmAll && state.disasmAddrIndex && state.disasmAddrIndex[addr] !== undefined)
+    ? (state.disasmAll[state.disasmAddrIndex[addr]].bytes || "") : "";
+  promptDialog("修改字节", "地址 " + addr + " 的新字节（十六进制，可含空格，如 90 90）", cur, async (v) => {
+    if (!v) return;
+    try {
+      await api("/memory/patch", { method: "POST", body: { addr, bytes: v } });
+      toast("已修改 " + addr);
+      refreshPatchedRow(addr);
+      if (state.hex) loadHex(state.hex.start);
+    } catch (e) { toast("修改失败: " + e.message, true); }
+  });
+};
+/* 码位编辑（对齐 Ghidra D / B / ' / M 快捷键） */
+function refreshListingAfterCodeEdit() {
+  loadAllDisasm();
+  if (state.hex) loadHex(state.hex.start);
+}
+actHandlers["disasm-here"] = async () => {
+  requireProgram();
+  if (!state.selected) return;
+  try {
+    const d = await api("/code/disassemble", { method: "POST", body: { addr: state.selected } });
+    toast(d.already ? "该地址已是指令" : "已反汇编 " + state.selected);
+    refreshListingAfterCodeEdit();
+  } catch (e) { toast("反汇编失败: " + e.message, true); }
+};
+actHandlers["cycle-int"] = async () => {
+  requireProgram();
+  if (!state.selected) return;
+  try {
+    const d = await api("/code/cycle-integer", { method: "POST", body: { addr: state.selected } });
+    toast("类型切换为 " + d.type + " @" + state.selected);
+    refreshListingAfterCodeEdit();
+  } catch (e) { toast("切换失败: " + e.message, true); }
+};
+actHandlers["cycle-str"] = async () => {
+  requireProgram();
+  if (!state.selected) return;
+  try {
+    const d = await api("/code/cycle-string", { method: "POST", body: { addr: state.selected } });
+    toast("类型切换为 " + d.type + " @" + state.selected);
+    refreshListingAfterCodeEdit();
+  } catch (e) { toast("切换失败: " + e.message, true); }
+};
+actHandlers["make-array"] = async () => {
+  requireProgram();
+  if (!state.selected) return;
+  promptDialog("创建数组", "在地址 " + state.selected + " 创建数组（元素个数）", "8", async (n) => {
+    const count = parseInt(n, 10);
+    if (!count || count < 1) return;
+    try {
+      const d = await api("/code/make-array", { method: "POST", body: { addr: state.selected, count } });
+      toast("已创建 " + d.type + " @" + state.selected);
+      refreshListingAfterCodeEdit();
+    } catch (e) { toast("创建失败: " + e.message, true); }
+  });
+};
+actHandlers["search-mem"] = async () => {
+  requireProgram();
+  const dlg = $("dlg-mem"), res = $("dlg-mem-result");
+  res.innerHTML = "";
+  $("dlg-mem-input").onkeydown = async (e) => {
+    if (e.key !== "Enter") return;
+    const hex = $("dlg-mem-input").value.trim();
+    if (!hex) return;
+    res.innerHTML = '<div style="padding:4px;color:var(--dim)">搜索中…</div>';
+    try {
+      const d = await api("/search/bytes?hex=" + encodeURIComponent(hex) + "&limit=200");
+      res.innerHTML = "";
+      (d.items || []).forEach(hit => {
+        const r = document.createElement("div");
+        r.className = "row";
+        r.innerHTML = '<span style="color:var(--accent-fg)">' + esc(hit.address) + "</span> " + esc(hex);
+        r.onclick = () => { dlg.close(); navigate(hit.address); };
+        res.appendChild(r);
+      });
+      if (!d.items || !d.items.length) res.innerHTML = '<div style="padding:4px;color:var(--dim)">无匹配</div>';
+    } catch (err) { res.innerHTML = '<div style="padding:4px;color:var(--red)">' + esc(err.message) + "</div>"; }
+  };
+  dlg.showModal();
+  $("dlg-mem-input").focus();
+};
+$("dlg-mem-close") && ($("dlg-mem-close").onclick = () => { $("dlg-mem").close(); blurActive(); });
+actHandlers["search-scalar"] = async () => {
+  requireProgram();
+  const dlg = $("dlg-scalar"), res = $("dlg-scalar-result");
+  res.innerHTML = "";
+  $("dlg-scalar-input").onkeydown = async (e) => {
+    if (e.key !== "Enter") return;
+    const v = $("dlg-scalar-input").value.trim();
+    if (!v) return;
+    res.innerHTML = '<div style="padding:4px;color:var(--dim)">搜索中…</div>';
+    try {
+      const d = await api("/search/scalars?value=" + encodeURIComponent(v) + "&limit=200");
+      res.innerHTML = "";
+      (d.items || []).forEach(hit => {
+        const r = document.createElement("div");
+        r.className = "row";
+        r.innerHTML = '<span style="color:var(--accent-fg)">' + esc(hit.address) + "</span>  " + esc(hit.value);
+        r.onclick = () => { dlg.close(); navigate(hit.address); };
+        res.appendChild(r);
+      });
+      if (!d.items || !d.items.length) res.innerHTML = '<div style="padding:4px;color:var(--dim)">无匹配</div>';
+    } catch (err) { res.innerHTML = '<div style="padding:4px;color:var(--red)">' + esc(err.message) + "</div>"; }
+  };
+  dlg.showModal();
+  $("dlg-scalar-input").focus();
+};
+$("dlg-scalar-close") && ($("dlg-scalar-close").onclick = () => { $("dlg-scalar").close(); blurActive(); });
+
+/* ---------- 导出程序（File → 导出程序… / O） ---------- */
+function downloadExport(relpath, filename) {
+  const token = localStorage.getItem("ghidra_token") || "";
+  fetch(API_BASE + relpath, { headers: { "Authorization": "Bearer " + token } })
+    .then(res => { if (!res.ok) throw new Error("HTTP " + res.status); return res.blob(); })
+    .then(blob => {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = filename || "export.bin";
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 3000);
+      toast("已开始下载 " + filename);
+    })
+    .catch(e => toast("下载失败: " + e.message, true));
+}
+actHandlers.export = () => {
+  requireProgram();
+  const dlg = $("dlg-export"), res = $("dlg-export-result");
+  res.innerHTML = "";
+  $("dlg-export-name").value = state.prog ? state.prog.name : "";
+  $("dlg-export-go").disabled = false;
+  $("dlg-export-go").textContent = "导出";
+  $("dlg-export-go").onclick = async () => {
+    const fmt = $("dlg-export-format").value;
+    const name = $("dlg-export-name").value.trim();
+    $("dlg-export-go").disabled = true;
+    $("dlg-export-go").textContent = "导出中…";
+    res.innerHTML = "";
+    try {
+      const d = await api("/export?format=" + encodeURIComponent(fmt) + "&name=" + encodeURIComponent(name));
+      if (d.ok) {
+        res.innerHTML = '<div style="padding:6px 0">已导出：<b>' + esc(d.name) + '</b>（' + d.size + ' 字节）</div>';
+        const btn = document.createElement("button");
+        btn.className = "primary";
+        btn.textContent = "下载 " + d.name;
+        btn.onclick = () => downloadExport(d.download, d.name);
+        res.appendChild(btn);
+      }
+    } catch (e) {
+      res.innerHTML = '<div style="color:var(--red);padding:4px 0">导出失败：' + esc(e.message) + "</div>";
+    } finally {
+      $("dlg-export-go").disabled = false;
+      $("dlg-export-go").textContent = "导出";
+    }
+  };
+  dlg.showModal();
+  $("dlg-export-name").focus();
+  $("dlg-export-name").select();
+};
+$("dlg-export-close") && ($("dlg-export-close").onclick = () => { $("dlg-export").close(); blurActive(); });
+actHandlers["search-text"] = actHandlers["search-sym"] = async () => {
+  requireProgram();
+  const dlg = $("dlg-text"), res = $("dlg-text-result");
+  res.innerHTML = "";
+  $("dlg-text-input").onkeydown = async (e) => {
+    if (e.key !== "Enter") return;
+    const q = $("dlg-text-input").value.trim();
+    if (!q) return;
+    res.innerHTML = '<div style="padding:4px;color:var(--dim)">搜索中…</div>';
+    try {
+      const d = await api("/search/symbols?query=" + encodeURIComponent(q) + "&limit=2000");
+      res.innerHTML = "";
+      (d.items || []).forEach(s => {
+        const r = document.createElement("div");
+        r.className = "row";
+        r.innerHTML = '<span style="color:var(--accent-fg)">' + esc(s.address) + "</span>  " + esc(s.name);
+        r.onclick = () => { dlg.close(); navigate(s.address); };
+        res.appendChild(r);
+      });
+      if (!d.items || !d.items.length) res.innerHTML = '<div style="padding:4px;color:var(--dim)">无匹配</div>';
+    } catch (err) { res.innerHTML = '<div style="padding:4px;color:var(--red)">' + esc(err.message) + "</div>"; }
+  };
+  dlg.showModal();
+  $("dlg-text-input").focus();
+};
+$("dlg-text-close") && ($("dlg-text-close").onclick = () => { $("dlg-text").close(); blurActive(); });
+actHandlers["find-refs"] = () => {
+  if (!state.selected) { toast("先选择一个地址", true); return; }
+  api("/xrefs?addr=" + state.selected).then(d => {
+    state.xrefs = d;
+    toast("引用到该地址：" + (d.to || []).length + " 条 / 从该地址引用：" + (d.from || []).length + " 条");
+    activateWin("xrefs");
+    renderXrefs();
+  }).catch(() => {});
+};
+actHandlers["show-strings"] = () => { activateWin("strings"); loadStrings(); };
+actHandlers["sel-all"] = () => { if (listingBodyEl) listingBodyEl.querySelectorAll("tr.row").forEach(tr => tr.classList.add("sel")); };
+actHandlers["sel-none"] = () => { if (listingBodyEl) listingBodyEl.querySelectorAll("tr.row").forEach(tr => tr.classList.remove("sel")); };
+actHandlers["script-mgr"] = () => toast("脚本管理器尚未实现");
+actHandlers["reload-cg"] = loadCallgraph;
+
+/* ---------- Undo/Redo（对齐 Ghidra Edit 菜单） ---------- */
+async function updateUndoState() {
+  try {
+    const d = await api("/undostate");
+    document.querySelectorAll('[data-act="undo"]').forEach(b => { b.disabled = !d.canUndo; });
+    document.querySelectorAll('[data-act="redo"]').forEach(b => { b.disabled = !d.canRedo; });
+  } catch (e) { /* 无程序时忽略 */ }
+}
+async function doUndoRedo(which) {
+  try {
+    const d = await api("/" + which);
+    if (!d.ok) { toast("没有可" + (which === "undo" ? "撤销" : "重做") + "的操作"); return; }
+    log(d.action || which, "dim");
+    await refreshFunctions();
+    await loadBookmarks();
+    if (state.selected) navigate(state.selected, { noHist: true });
+    updateUndoState();
+  } catch (e) { toast((which === "undo" ? "撤销" : "重做") + "失败：" + e.message, true); }
+}
+actHandlers.undo = () => doUndoRedo("undo");
+actHandlers.redo = () => doUndoRedo("redo");
+
+/* ---------- Next/Prev Function（对齐 Ghidra Navigation 菜单） ---------- */
+function stepFunction(dir) {
+  if (!state.functions.length || !state.selected) return;
+  const cur = findFn(state.selected);
+  let idx = cur ? state.functions.indexOf(cur) : -1;
+  idx = Math.max(0, Math.min(state.functions.length - 1, idx + dir));
+  navigate(state.functions[idx].address);
+}
+actHandlers["next-fn"] = () => stepFunction(1);
+actHandlers["prev-fn"] = () => stepFunction(-1);
+actHandlers.refresh = () => {
+  if (!state.prog) return;
+  toast("正在刷新反汇编列表…");
+  loadAllDisasm();
+  if (state.selected) navigate(state.selected, { noHist: true });
+};
+/* 全屏切换：进入/退出浏览器全屏（Fullscreen API），随状态更新按钮提示 */
+function bindFullscreen() {
+  const b = $("btn-fullscreen");
+  if (!b) return;
+  const upd = () => {
+    b.title = (document.fullscreenElement ? "退出全屏" : "全屏") + " (F11 或 ⛶)";
+  };
+  b.onclick = () => {
+    try {
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      } else {
+        document.documentElement.requestFullscreen().catch(e => toast("全屏失败: " + e.message, true));
+      }
+    } catch (e) { toast("全屏失败: " + e.message, true); }
+  };
+  document.addEventListener("fullscreenchange", upd);
+  upd();
+}
+
+/* 重新分析当前程序：清除后重跑完整分析（后台），完成后自动刷新界面 */
+function bindReanalyze() {
+  const b = $("btn-reanalyze");
+  if (!b) return;
+  b.onclick = () => {
+    requireProgram();
+    if (state.analyzing) { toast("已有分析进行中…"); return; }
+    const name = state.prog ? state.prog.name : "";
+    if (!confirm("重新分析「" + name + "」？\n将清除后重跑完整分析；已保存的重命名/注释一般会保留。分析期间可先浏览其它程序。")) return;
+    state.analyzing = true;
+    b.disabled = true;
+    b.textContent = "分析中…";
+    toast("正在重新分析…（大文件约 1-3 分钟）");
+    api("/analyze", { method: "POST", body: { path: state.prog.path, force: true }, timeout: 1800000 })
+      .then(d => {
+        toast(d && d.skipped ? "已是分析完成状态" : "分析完成，正在刷新…");
+        return refreshAfterAnalysis();
+      })
+      .catch(e => toast("分析失败: " + e.message, true))
+      .finally(() => {
+        state.analyzing = false;
+        b.disabled = false;
+        b.textContent = "↻ 重新分析";
+      });
+  };
+}
+
+actHandlers.options = () => {
+  $("opt-addr").value = API_BASE;
+  $("opt-token").value = localStorage.getItem("ghidra_token") || "";
+  $("opt-theme").value = themePref();
+  $("dlg-options").showModal();
+};
+$("opt-save") && ($("opt-save").onclick = () => {
+  localStorage.setItem("ghidra_token", $("opt-token").value.trim());
+  localStorage.setItem("ghidra_theme", $("opt-theme").value);
+  applyTheme();
+  $("dlg-options").close(); blurActive();
+});
+$("opt-cancel") && ($("opt-cancel").onclick = () => { $("dlg-options").close(); blurActive(); });
+actHandlers.about = () => {
+  $("about-body").innerHTML =
+    "<b>Ghidra 查看器 — CodeBrowser</b><br>本地 Ghidra 12.0.4 + pyghidra RPC 前端（对齐原版 CodeBrowser 布局）<br>" +
+    "菜单：文件/编辑/导航/搜索/选择/工具/帮助 · 窗口：程序树 / 反汇编列表 / 反编译器 / 控制台<br><br>" +
+    "修改（重命名/注释/签名/书签）会实时持久化到 Ghidra 项目库，不会写回原二进制。<br>" +
+    "服务地址：" + API_BASE + " · 令牌：runtime/token（文件 → 工具选项 中可修改）";
+  $("dlg-about").showModal();
+};
+$("about-close") && ($("about-close").onclick = () => { $("dlg-about").close(); blurActive(); });
+
+/* ---------- 右键菜单（Ghidra 式） ---------- */
+let ctxAddr = null;
+function showCtxMenu(e, addr) {
+  ctxAddr = addr;
+  const m = $("ctx-menu");
+  const f = state.disasmFnMap && state.disasmFnMap[addr];
+  const items = [
+    { label: "添加标签…", act: "add-label" },
+    { label: "重命名函数…", act: "rename-fn", disabled: !f },
+    { label: "编辑函数签名…", act: "fn-signature", disabled: !f },
+    { sep: true },
+    { label: "添加注释…", act: "comment" },
+    { label: "添加书签…", act: "bookmark-ctx" },
+    { label: "设置数据类型…", act: "set-type" },
+    { label: "修改字节…", act: "patch-bytes" },
+    { label: "清除代码单元", act: "undefine" },
+    { sep: true },
+    { label: "在此反汇编 (D)", act: "disasm-here" },
+    { label: "循环整数类型 (B)", act: "cycle-int" },
+    { label: "循环字符串类型 (')", act: "cycle-str" },
+    { label: "创建数组… (M)", act: "make-array" },
+    { sep: true },
+    { label: "复制地址", act: "copy-addr" },
+    { label: "查找引用到该地址…", act: "refs-to" },
+    { label: "查看从该地址引用…", act: "refs-from" },
+    { label: "引用窗口", act: "show-xrefs" },
+    { sep: true },
+    { label: "转到地址…", act: "goto" },
+  ];
+  m.innerHTML = "";
+  items.forEach(it => {
+    if (it.sep) { const d = document.createElement("div"); d.className = "sep"; m.appendChild(d); return; }
+    const b = document.createElement("button");
+    b.textContent = it.label;
+    b.disabled = !!it.disabled;
+    b.onclick = () => {
+      m.style.display = "none";
+      if (it.act === "bookmark-ctx") addBookmark(ctxAddr);
+      else if (it.act === "refs-to" || it.act === "refs-from") showRefs(ctxAddr, it.act === "refs-to" ? "to" : "from");
+      else if (it.act === "show-xrefs") { activateWin("xrefs"); renderXrefs(); }
+      else act(it.act);
+    };
+    m.appendChild(b);
+  });
+  m.style.display = "block";
+  const r = m.getBoundingClientRect();
+  m.style.left = Math.min(e.clientX, window.innerWidth - r.width - 8) + "px";
+  m.style.top = Math.min(e.clientY, window.innerHeight - r.height - 8) + "px";
+}
+/* 右键菜单关闭：mousedown（捕获阶段）点菜单外任意处立即关闭，click 兜底。
+   比单纯 click 可靠——部分交互会吞掉 click 事件导致菜单残留。 */
+function hideCtxMenu() {
+  const m = $("ctx-menu");
+  if (m) m.style.display = "none";
+}
+document.addEventListener("mousedown", (e) => {
+  const m = $("ctx-menu");
+  if (!m || m.style.display === "none") return;
+  if (!m.contains(e.target)) hideCtxMenu();
+}, { capture: true });
+document.addEventListener("click", () => hideCtxMenu());
+function showRefs(addr, dir) {
+  api("/xrefs?addr=" + addr).then(d => {
+    state.xrefs = d;
+    const list = dir === "to" ? (d.to || []) : (d.from || []);
+    toast("引用 " + (dir === "to" ? "到该地址" : "从该地址") + " @" + addr + "：" + list.length + " 条");
+    activateWin("xrefs");
+    renderXrefs();
+  }).catch(e => toast(e.message, true));
+}
+
+/* ---------- 打开程序 / 刷新 ---------- */
+function resetProgramState() {
+  state.functions = []; state.symbols = []; state.symbolsLoaded = false; state.datatypes = [];
+  state.disasmAll = null; state.disasmAddrIndex = null; state.disasmFnMap = null;
+  state.disasmDisplay = null; state.disasmDisplayH = null; state.displayAddrIndex = null; state.disasmLoading = false;
+  state.listingRange = null; state.listingForceScroll = false;
+  state.detail = null; state.xrefs = null; state.cfg = null; state.callgraph = null; state.hex = null;
+  state.decompTokens = null; state.selToken = null;
+  state.selected = null; state.history = []; state.histIdx = -1;
+}
+async function populatePrograms() {
+  const sel = $("prog-select");
+  if (!sel) return;
+  try {
+    const d = await api("/programs");
+    sel.innerHTML = "";
+    (d.items || []).forEach(it => {
+      const opt = document.createElement("option");
+      opt.value = it.path;
+      opt.textContent = it.name;
+      opt.selected = !!it.active;
+      sel.appendChild(opt);
+    });
+  } catch (e) { sel.innerHTML = ""; }
+}
+async function openProgram(path, analyze) {
+  const p = await api("/open", { method: "POST", body: { path, analyze: false } });
+  resetProgramState();
+  state.prog = p;
+  log("已打开 " + p.name + "（" + p.functionCount + " 个函数）", "ok");
+  await loadProgramUI();
+  if (analyze && !p.analyzed) triggerAnalyze(p.path);
+}
+/* 后台触发完整分析（打开时不阻塞；分析期间可继续浏览其它程序） */
+function triggerAnalyze(path) {
+  log("正在后台分析…（分析期间可先浏览其它程序）", "dim");
+  toast("正在后台分析，完成后自动刷新…");
+  api("/analyze", { method: "POST", body: { path }, timeout: 900000 })
+    .then(d => {
+      if (d && d.skipped) { toast("该程序已是分析完成状态"); return; }
+      toast("分析完成，正在刷新…");
+      refreshAfterAnalysis();
+    })
+    .catch(e => toast("分析失败: " + e.message, true));
+}
+async function refreshAfterAnalysis() {
+  await Promise.all([refreshFunctions(), loadStrings(), loadImports(), loadSegments(), loadBookmarks()]);
+  renderTree();
+  loadAllDisasm();
+  if (state.hex) loadHex(state.hex.start);
+}
+async function loadProgramUI() {
+  await populatePrograms();
+  renderNavband();
+  renderDocks();
+  renderListing();
+  await Promise.all([refreshFunctions(), loadStrings(), loadImports(), loadSegments(), loadBookmarks()]);
+  renderTree();
+  if (state.prog && state.prog.minAddress) navigate(state.prog.minAddress);
+  loadAllDisasm();
+}
+async function activateProgram(path) {
+  try {
+    const p = await api("/activate", { method: "POST", body: { path } });
+    resetProgramState();
+    state.prog = p;
+    log("已切换到 " + p.name, "ok");
+    await loadProgramUI();
+  } catch (e) { toast("切换失败: " + e.message, true); populatePrograms(); }
+}
+$("prog-select") && ($("prog-select").onchange = (e) => {
+  const path = e.target.value;
+  if (path && path !== (state.prog && state.prog.path)) activateProgram(path);
+});
+async function refreshFunctions() {
+  try {
+    const d = await api("/functions?limit=1000");
+    state.functions = d.items || [];
+    renderFunctions(); renderTree();
+    if (state.disasmAll) {
+      state.disasmFnMap = {};
+      for (const f of state.functions) state.disasmFnMap[f.address] = f.name;
+    }
+  } catch (e) { log("函数列表加载失败: " + e.message, "err"); }
+}
+
+/* ---------- 窗口偏好持久化 / Window 菜单 ---------- */
+function loadWinsPref() {
+  try { return JSON.parse(localStorage.getItem("ghidra_wins") || "{}"); } catch (e) { return {}; }
+}
+function saveWinsPref() {
+  const o = {};
+  for (const id in wins) o[id] = wins[id].visible;
+  localStorage.setItem("ghidra_wins", JSON.stringify(o));
+}
+function showWinMenu(x, y) {
+  const m = $("ctx-menu");
+  m.innerHTML = "";
+  WIN_DEFS.forEach(d => {
+    const b = document.createElement("button");
+    b.textContent = (winVisible(d.id) ? "✓ " : "   ") + d.title;
+    b.onclick = () => { m.style.display = "none"; setWinVisible(d.id, !winVisible(d.id)); };
+    m.appendChild(b);
+  });
+  m.style.display = "block";
+  m.style.left = x + "px"; m.style.top = y + "px";
+}
+/* 工具栏的“窗口”按钮已移除，窗口开关统一使用菜单栏“窗口”菜单 */
+
+/* ---------- 分栏拖拽 ---------- */
+function initSplitter(id, cb) {
+  const s = $(id);
+  if (!s) return;
+  s.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    const move = (ev) => cb(ev);
+    const up = () => { document.removeEventListener("mousemove", move); document.removeEventListener("mouseup", up); };
+    document.addEventListener("mousemove", move);
+    document.addEventListener("mouseup", up);
+  });
+}
+initSplitter("split-lr", (e) => {
+  const w = e.clientX - $("left-dock").getBoundingClientRect().left;
+  // 上下限随视口缩放（比例布局，避免小屏/大屏比例失衡）
+  const maxW = Math.min(560, Math.round(window.innerWidth * 0.3));
+  $("left-dock").style.width = Math.max(140, Math.min(maxW, w)) + "px";
+});
+initSplitter("split-cr", (e) => {
+  const r = $("right-dock").getBoundingClientRect();
+  const w = r.right - e.clientX;
+  const maxW = Math.min(1080, Math.round(window.innerWidth * 0.58));
+  $("right-dock").style.width = Math.max(240, Math.min(maxW, w)) + "px";
+});
+initSplitter("split-b", (e) => {
+  const h = $("bottom-dock").getBoundingClientRect().bottom - e.clientY;
+  $("bottom-dock").style.height = Math.max(80, Math.min(Math.round(window.innerHeight * 0.7), h)) + "px";
+});
+
+/* ---------- 初始化 ---------- */
+async function init() {
+  applyTheme();
+  bindReanalyze();
+  bindFullscreen();
+  // 跟随系统：系统深浅色切换时实时更新（仅当用户选择"auto"）
+  try {
+    window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
+  } catch (e) { /* 旧浏览器忽略 */ }
+  renderDocks();
+  renderWindowMenu();
+  updateUndoState();
+  updateStatusBar();
+  log("Ghidra 查看器已启动 — " + API_BASE + "（使用“文件 → 导入文件…”打开二进制）", "dim");
+  try {
+    const h = await api("/health");
+    if (h.open) {
+      log("后端已有打开的程序，正在同步…", "dim");
+      try {
+        const p = await api("/program");
+        state.prog = p;
+        populatePrograms();
+        renderNavband(); renderListing();
+        await Promise.all([refreshFunctions(), loadStrings(), loadImports(), loadSegments(), loadBookmarks()]);
+        renderTree();
+        loadAllDisasm();
+        if (!p.analyzed) triggerAnalyze(p.path);
+      } catch (e) { log("同步失败: " + e.message, "err"); }
+    }
+  } catch (e) {
+    log("无法连接后端 " + API_BASE + "：先启动 scripts/pyghidra.sh backend/server.py", "err");
+  }
+}
+/* ---------- 拖放打开文件 ---------- */
+let dragDepth = 0;
+function showDropOverlay(fileName) {
+  const ov = $("drop-overlay");
+  if (!ov) return;
+  ov.hidden = false;
+  const n = $("drop-name");
+  if (n) n.textContent = fileName || "";
+}
+function hideDropOverlay() {
+  const ov = $("drop-overlay");
+  if (ov) ov.hidden = true;
+}
+document.addEventListener("dragenter", (e) => {
+  if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes("Files")) return;
+  e.preventDefault();
+  dragDepth++;
+  let name = "";
+  try {
+    const item = e.dataTransfer.items && e.dataTransfer.items[0];
+    if (item) { const f = item.getAsFile(); if (f) name = f.name; }
+  } catch (err) { name = ""; }
+  showDropOverlay(name);
+});
+document.addEventListener("dragover", (e) => { e.preventDefault(); });
+document.addEventListener("dragleave", () => {
+  if (dragDepth > 0) dragDepth--;
+  if (dragDepth <= 0) { dragDepth = 0; hideDropOverlay(); }
+});
+document.addEventListener("drop", (e) => {
+  e.preventDefault();
+  dragDepth = 0;
+  hideDropOverlay();
+  const files = e.dataTransfer ? Array.from(e.dataTransfer.files || []) : [];
+  if (!files.length) { toast("未检测到文件，仅支持文件拖放", true); return; }
+  if (files.length > 1) toast("将打开第一个文件，其余 " + (files.length - 1) + " 个已忽略");
+  openUploadedFile(files[0]);
+});
+window.addEventListener("blur", () => { dragDepth = 0; hideDropOverlay(); });
+
+/* ---------- 主题：浅色 / 深色 / 跟随系统（auto，默认） ---------- */
+function themePref() { return localStorage.getItem("ghidra_theme") || "auto"; }
+function applyTheme() {
+  const pref = themePref();
+  let dark = pref === "dark";
+  if (pref === "auto") {
+    try { dark = window.matchMedia("(prefers-color-scheme: dark)").matches; }
+    catch (e) { dark = false; }
+  }
+  document.body.classList.toggle("dark", dark);
+}
+
+init();
+</script>
+<div id="drop-overlay" hidden><div class="drop-box">松开鼠标打开文件<span id="drop-name"></span></div></div>
+</body>
+</html>

@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+runtime/token
+runtime/projects/
+runtime/uploads/
+*.log
+.DS_Store
