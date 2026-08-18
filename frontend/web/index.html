@@ -478,7 +478,15 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
 /* ================= Ghidra Viewer (CodeBrowser 风格) — 单文件前端 ================= */
 
 const $ = (id) => document.getElementById(id);
-const API_BASE = "http://127.0.0.1:8765";
+// API 基址：默认跟随当前页面端口（同源），可用 工具选项 → 服务地址 覆盖（存 localStorage）
+const API_BASE = (function () {
+  const saved = (localStorage.getItem("ghidra_api_base") || "").trim();
+  if (saved) return saved;
+  if (typeof location !== "undefined" && location.origin && /^https?:/i.test(location.origin)) {
+    return location.origin; // 8765 / 8766 / 其它端口自动对齐
+  }
+  return "http://127.0.0.1:8765";
+})();
 const FONT = 'Consolas, "Courier New", monospace';
 
 /* ---------- 状态 ---------- */
@@ -3076,6 +3084,13 @@ actHandlers.options = () => {
 $("opt-save") && ($("opt-save").onclick = () => {
   localStorage.setItem("ghidra_token", $("opt-token").value.trim());
   localStorage.setItem("ghidra_theme", $("opt-theme").value);
+  const addr = $("opt-addr").value.trim();
+  if (addr && addr !== location.origin && addr !== "http://127.0.0.1:8765") {
+    localStorage.setItem("ghidra_api_base", addr);
+    if (addr !== API_BASE) toast("服务地址已更新，刷新页面后生效");
+  } else {
+    localStorage.removeItem("ghidra_api_base");
+  }
   applyTheme();
   $("dlg-options").close(); blurActive();
 });
