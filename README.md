@@ -196,6 +196,42 @@ cat runtime/token          # 未设置 GHIDRA_RPC_TOKEN 时自动生成，幂等
 
 ---
 
+## AI 接入（只读 MCP）
+
+后端在 `POST /mcp` 提供 **Streamable HTTP 版 MCP（JSON-RPC 2.0）**，与 WebUI 同一进程/同一锁/同一会话/同一 token。**只读**：仅暴露 21 个"浏览/分析程序"的工具，供 AI 客户端（如 Claude Code）深度分析整个二进制；写入类（重命名/注释/Patch/编辑…）一律不暴露。
+
+### 配置（放进工程根 `.mcp.json`，或粘贴 `mcp-config.example.json`）
+
+```json
+{
+  "$schema": "https://json.schemastore.org/mcp.json",
+  "mcpServers": {
+    "ghidra-webui": {
+      "type": "http",
+      "url": "http://127.0.0.1:8765/mcp",
+      "headers": {
+        "Authorization": "Bearer <YOUR_TOKEN>"
+      }
+    }
+  }
+}
+```
+
+- `<YOUR_TOKEN>` 为 `runtime/token` 内容；也可用 `claude mcp add ghidra-webui --transport http http://127.0.0.1:8765/mcp --header "Authorization: Bearer <token>"`；
+- 要求后端正在运行（`http://127.0.0.1:8765/mcp` 可达）。
+
+### 只读工具清单（21）
+
+| 类别 | 工具 |
+|---|---|
+| 程序 | `list_programs` · `program_info` · `analyze_status` · `open_program` · `activate_program` |
+| 分析核心 | `list_functions` · `get_function` · `decompile_function` · `disassemble` · `get_xrefs` · `function_cfg` · `call_graph` · `read_hex` · `search_bytes` · `search_scalars` · `search_symbols` |
+| 辅助浏览 | `list_strings` · `list_imports` · `list_segments` · `list_datatypes` · `datatype_detail` |
+
+> `open_program(path)` 打开二进制即返回程序信息（同文件复用分析秒开）；`decompile_function` / `disassemble` / `call_graph` / `search_*` 等即可支撑"从导入到完整分析"的整个流程。`program_info` / `analyze_status` 返回 `analyzed` 字段供 AI 判断是否弱分析版本。
+
+---
+
 ## 安全说明
 
 - 仅监听 **127.0.0.1**；
@@ -209,8 +245,10 @@ cat runtime/token          # 未设置 GHIDRA_RPC_TOKEN 时自动生成，幂等
 
 ```
 backend/server.py         # HTTP JSON RPC 后端（零第三方依赖）
+backend/mcp.py            # 只读 MCP（Model Context Protocol）适配层（POST /mcp）
 scripts/                  # 启动/构建脚本（ghidra-env / pyghidra / analyzeHeadless / build-decompile）
 frontend/web/index.html   # Web 前端（单文件零构建，对齐 Ghidra CodeBrowser）
+mcp-config.example.json   # MCP 客户端接入配置示例
 README.md                 # 本文件
 .gitignore
 ```

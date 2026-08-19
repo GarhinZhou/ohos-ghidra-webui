@@ -2079,6 +2079,21 @@ ROUTES = {
 
 
 class Handler(BaseHTTPRequestHandler):
+    def _mcp_dispatch(self):
+        """处理只读 MCP 请求（JSON-RPC 2.0 over HTTP）。"""
+        import sys
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length) if length else b"{}"
+        import mcp
+        mcp.bind(sys.modules["__main__"])  # server.py 以脚本运行的“真身”
+        out = mcp.handle_mcp(raw)
+        if out is None:
+            self.send_response(202)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        self._respond(out, 200, "application/json")
+
     def _dispatch(self):
         from urllib.parse import urlparse, parse_qs
         parsed = urlparse(self.path)
@@ -2202,6 +2217,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._check_origin()
                 self._check_auth()
                 self._serve_download()
+            elif urlparse(self.path).path == "/mcp":
+                # 只读 MCP：绑定真身模块后处理 JSON-RPC（供 AI 客户端接入）
+                self._check_origin()
+                self._check_auth()
+                self._mcp_dispatch()
             elif (self.command, urlparse(self.path).path) in ROUTES:
                 self._check_origin()
                 self._check_auth()

@@ -159,6 +159,16 @@ table.gtab { width: 100%; border-collapse: collapse; font-family: Consolas, "Cou
 .ref:hover { text-decoration: underline; }
 .ins-cmt { color: var(--green); font-style: italic; opacity: .85; }
 .fn-header td { background: var(--panel3) !important; font-weight: 700; color: var(--accent-fg); }
+/* 函数窗口：flex 行布局——名称固定贴地址，且整行背景铺满窗口宽度，不再露空白 */
+.fhead, .frow { display: flex; align-items: center; width: 100%; box-sizing: border-box; }
+.fhead { padding: 2px 8px; color: var(--dim); font-weight: 600; border-bottom: 1px solid var(--border2); }
+.fhead span, .frow span { padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fhead .faddr, .frow .faddr { width: 88px; flex: none; color: var(--dim); font-family: Consolas, monospace; font-size: 12.5px; }
+.fhead span:last-child { color: var(--dim); font-weight: 600; }
+.frow { cursor: pointer; font-family: Consolas, "Courier New", monospace; font-size: 12.5px; min-height: 24px; }
+.frow:nth-child(even) { background: var(--row-alt); }
+.frow:hover { background: var(--menu-hover); }
+.frow .fname { flex: 1; min-width: 0; cursor: pointer; }
 .fn-sig { color: var(--accent-fg); }
 .cmt-row td { color: var(--green); font-style: italic; background: var(--row-alt) !important; padding-left: 2em !important; }
 .cmt-row.plate td { color: var(--blue); font-style: normal; font-weight: 600; background: var(--accent-bg) !important; }
@@ -968,7 +978,7 @@ function renderWindowMenu() {
 function winTemplate(id) {
   switch (id) {
     case "functions":
-      return '<div class="win-head"><span class="wtitle">函数</span><input id="fn-search" placeholder="按名称筛选…"><span class="tcount" id="fn-count"></span></div><div class="win-body"><table class="gtab" style="width:max-content"><thead><tr><th>地址</th><th>名称</th></tr></thead><tbody id="fn-tbody"></tbody></table></div>';
+      return '<div class="win-head"><span class="wtitle">函数</span><input id="fn-search" placeholder="按名称筛选…"><span class="tcount" id="fn-count"></span></div><div class="win-body"><div class="fhead"><span>地址</span><span>名称</span></div><div id="fn-tbody" class="frows"></div></div>';
     case "symbols":
       return '<div class="win-head"><span class="wtitle">符号表</span><input id="sym-search" placeholder="搜索符号…"></div><div class="win-body"><table class="gtab"><thead><tr><th>名称</th><th>地址</th><th>类型</th></tr></thead><tbody id="sym-tbody"></tbody></table></div>';
     case "datatypes":
@@ -1084,23 +1094,34 @@ function renderAllDetail(skipCfg) {
 function renderFunctions() {
   const q = ($("fn-search") || {}).value || "";
   const items = state.functions.filter(f => !q || f.name.toLowerCase().includes(q.toLowerCase()));
-  fillTable("fn-tbody", items, (f, tr) => {
-    const ext = f.size === 1 && f.callingConvention === "unknown" ? " <span style='color:var(--dim);font-size:10px'>(ext)</span>" : "";
-    const tdName = document.createElement("td");
-    tdName.innerHTML = esc(f.name) + ext;
-    tdName.style.cursor = "pointer";
-    // 名称列：内容宽但留有最小宽度（短函数名时列背景不至于太窄露出空白）；
-    // 长名仍按内容扩展，且整体不随窗口/右边框伸缩
-    tdName.style.minWidth = "150px";
-    tdName.title = f.name;
-    const tdAddr = document.createElement("td");
-    tdAddr.className = "ins-addr";
-    tdAddr.textContent = f.address;
-    tdAddr.ondblclick = (e) => { e.stopPropagation(); renameFunction(f); };
-    tr.addEventListener("click", () => navigate(f.address));
-    tr.addEventListener("contextmenu", (e) => { e.preventDefault(); showCtxMenu(e, f.address); });
-    return [tdAddr, tdName];
-  }, "（无函数）");
+  const box = $("fn-tbody");
+  if (!box) return;
+  box.innerHTML = "";
+  if (!items.length) {
+    const e = document.createElement("div");
+    e.className = "frow";
+    e.innerHTML = '<span style="padding:0 8px;color:var(--dim)">（无函数）</span>';
+    box.appendChild(e);
+  } else {
+    items.forEach(f => {
+      const row = document.createElement("div");
+      row.className = "frow";
+      const addr = document.createElement("span");
+      addr.className = "faddr";
+      addr.textContent = f.address;
+      const name = document.createElement("span");
+      name.className = "fname";
+      const ext = f.size === 1 && f.callingConvention === "unknown" ? " <span style='color:var(--dim);font-size:10px'>(ext)</span>" : "";
+      name.innerHTML = esc(f.name) + ext;
+      name.title = f.name;
+      name.ondblclick = (e) => { e.stopPropagation(); renameFunction(f); };
+      row.appendChild(addr);
+      row.appendChild(name);
+      row.addEventListener("click", () => navigate(f.address));
+      row.addEventListener("contextmenu", (e) => { e.preventDefault(); showCtxMenu(e, f.address); });
+      box.appendChild(row);
+    });
+  }
   const c = $("fn-count"); if (c) c.textContent = items.length + " / " + state.functions.length;
 }
 function renameFunction(f) {
